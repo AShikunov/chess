@@ -1,0 +1,37 @@
+name: Build APK
+on:
+  workflow_dispatch:        # кнопка "Run workflow" на вкладке Actions
+  push:
+    branches: [main]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+
+      - name: Собрать www (страница + локальный chess.js + полный Stockfish 19)
+        run: |
+          mkdir www
+          cp index.html style.css app-*.js www/
+          curl -fL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js -o www/chess.min.js
+          sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js#chess.min.js#' www/index.html
+          B=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
+          curl -fL $B/stockfish-19-single.js   -o www/stockfish-19-single.js
+          curl -fL $B/stockfish-19-single.wasm -o www/stockfish-19-single.wasm
+          sed -i "s/stockfish-19-lite-single.js/stockfish-19-single.js/" www/app-state.js
+          ls -lh www
+
+      - run: npm install
+      - run: npx cap add android
+      - run: npx cap sync android
+      - name: Собрать APK
+        run: cd android && ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-labels-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
