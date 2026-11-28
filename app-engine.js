@@ -1,0 +1,188 @@
+// app-engine.js — Stockfish, звуки, разметка партии и перепроверка жертв
+
+// ======== engine — Stockfish в воркере: очередь запросов, остановка поиска ========
+// ---- движок ----
+let sf, ready;
+ready=new Promise((res,rej)=>{
+  try{ sf=new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
+  sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
+  const t=setTimeout(()=>rej(new Error('Движок не отвечает (20 с)')),20000);
+  const h=e=>{const l=String(e.data).trim();
+    if(l==='uciok')sf.postMessage('isready');
+    if(l==='readyok'){clearTimeout(t);sf.removeEventListener('message',h);res();}};
+  sf.addEventListener('message',h);
+  sf.postMessage('uci');
+});
+ready.then(()=>st('Движок готов'),e=>st(e.message));
+
+// Запросы к движку идут строго по очереди. tok.cancel=true (через cancelTok) обрывает поиск командой stop.
+let running=null, engQ=Promise.resolve();
+function evalFen(fen,depth,tok){
+  const p=engQ.then(()=>{
+    if(tok&&tok.cancel)return{cp:0,best:'',pv:[],cancelled:true};
+    return new Promise(res=>{
+      let cp=0,pv=[];
+      const h=e=>{const l=e.data; if(typeof l!=='string')return;
+        const m=l.match(/score (cp|mate) (-?\d+)/);
+        if(m)cp=m[1]=='cp'?+m[2]:(m[2]>0?1:-1)*10000;
+        const q=l.match(/ pv (.+)$/); if(q)pv=q[1].trim().split(' ');
+        if(l.startsWith('bestmove')){sf.removeEventListener('message',h);running=null;res({cp,best:l.split(' ')[1],pv,cancelled:!!(tok&&tok.cancel)});}};
+      sf.addEventListener('message',h);
+      running=tok||null;
+      sf.postMessage('position fen '+fen); sf.postMessage('go depth '+((depth||depQ())));
+    });
+  });
+  engQ=p.catch(()=>{}); return p;
+}
+function cancelTok(tok){ tok.cancel=true; if(running===tok)sf.postMessage('stop'); }
+
+// ======== sound — звуки ходов (генерируются кодом) ========
+// ---- звук (генерируется кодом) ----
+let ac;
+function tone(f,d,t='sine',v=.15,at=0){
+  const o=ac.createOscillator(),g=ac.createGain(),s=ac.currentTime+at;
+  o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,s);
+  g.gain.exponentialRampToValueAtTime(.001,s+d);
+  o.connect(g);g.connect(ac.destination);o.start(s);o.stop(s+d);
+}
+function sound(i){
+  if(!i||!$('snd').checked)return; ac=ac||new AudioContext();
+  const m=mv[i-1],l=lab[i-1];
+  if(l===L.br){[523,659,784,1047].forEach((f,k)=>tone(f,.15,'sine',.15,k*.07));return}
+  if(l===L.blun){tone(140,.3,'sawtooth',.1);return}
+  if(m.san.includes('#')){[392,330,262].forEach((f,k)=>tone(f,.25,'triangle',.15,k*.15));return}
+  if(m.san.includes('+'))tone(700,.12,'square',.08,.05);
+  if(m.captured)tone(170,.12,'square',.15);
+  else if(m.san[0]==='O'){tone(300,.06,'triangle');tone(380,.06,'triangle',.15,.08)}
+  else tone(330,.07,'triangle');
+}
+function isSac(g,m){
+  const pv=V[m.piece], gain=m.captured?V[m.captured]:0;
+  if(pv-gain<2)return false;
+  return g.moves({verbose:true}).some(x=>x.to===m.to&&x.captured&&V[x.piece]<pv);
+}
+// ======== analysis — разметка партии: метки ходов, анализ, перепроверка жертв (бриллианты) ========
+function label(loss,brill){
+  if(brill)return L.br; if(loss<.02)return L.best; if(loss<.1)return L.ok;
+  if(loss<.2)return L.inac; if(loss<.3)return L.mis; return L.blun;
+}
+
+// ---- анализ: можно прервать кнопкой «Стоп» или выбором другой партии ----
+$('go').onclick=()=>{ if(job){st('Останавливаю…');stopJob();return} analyze(); };
+function stopJob(){ if(!job)return Promise.resolve(); cancelTok(job.tok); return job.done; }
+async function analyze(){
+  const my=++epoch;
+  if(job){ cancelTok(job.tok); await job.done; }   // прерываем текущий анализ и ждём, пока движок освободится
+  if(my!==epoch)return;                            // пока ждали, попросили другую партию — эта уже не нужна
+  const tok={cancel:false}, j={tok}; job=j;
+  $('go').textContent='Стоп';
+  j.done=run(tok).then(()=>{},()=>{}).then(()=>{
+    if(job===j){ job=null; $('go').textContent='Разметить'; if(tok.cancel&&my===epoch)st('Остановлено'); }
+  });
+  return j.done;
+}
+async function run(tok){
+  try{
+    if(typeof Chess==='undefined')throw new Error('chess.js не загрузился (нет интернета или блокировка CDN)');
+    st('Жду движок…'); await ready; if(tok.cancel)return;
+    const txt=$('pgn').value.replace(/\r/g,'')
+      .replace(/\{[^}]*\}/g,' ').replace(/\[[^\]]*\]/g,' ')
+      .replace(/\([^()]*\)/g,' ').replace(/\$\d+/g,'')
+      .replace(/\s+/g,' ').replace(/\s*(1-0|0-1|1\/2-1\/2|\*)\s*$/,'').trim();
+    const c=new Chess();
+    if(!c.load_pgn(txt,{sloppy:true}))throw new Error('PGN не читается. Вставь его целиком, с заголовками [Event …] или хотя бы список ходов');
+    const hist=c.history({verbose:true});
+    if(!hist.length)throw new Error('В PGN нет ходов');
+    const g=new Chess(); newTree(g.fen());           // новое дерево: ветки прошлой партии исчезают вместе с ней
+    const chain=[root]; for(const m of hist){g.move(m); chain.push(mkNode(chain[chain.length-1],m,g.fen()));}
+    syncLine(root); draw(0);
+    let prev=await evalFen(root.fen,undefined,tok); if(tok.cancel)return;
+    setNode(root,{mate:Math.abs(prev.cp)>=10000,ev:wp(0,prev.cp),best:prev.best}); draw(pos);
+    for(let i=1;i<chain.length;i++){
+      const n=chain[i], m=n.mv, g2=new Chess(n.fen);
+      const r=g2.in_checkmate()?{cp:-10000}:g2.game_over()?{cp:0}:await evalFen(n.fen,undefined,tok);
+      if(tok.cancel)return;
+      const before=w(prev.cp), after=-w(r.cp), loss=before-after;
+      const brill=depR()<=depQ()&&loss<.02&&after>-.1&&before<.6&&!!sacCandidate(i);   // с перепроверкой «!!» ставит только она
+      setNode(n,{lab:label(loss,brill),mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
+      renderMoves(); prev=r; st(`${i}/${chain.length-1}`);
+    }
+    if(depR()>depQ())await recheck(tok,chain); if(tok.cancel)return; st('Готово');
+  }catch(e){ st(e.message); }
+}
+
+// ---- перепроверка жертв ----
+function sacCandidate(i){
+  const m=mv[i-1], g0=new Chess(fens[i-1]), gi=new Chess(fens[i]), me=g0.turn();
+  const tb=threat(g0.board(),me), ta=threat(gi.board(),me);
+  // жертва — только фигура, которая под бой попала из-за этого хода
+  const fresh=s=>(s in ta)&&!((s===m.to?m.from:s) in tb);
+  let c=null;
+  for(const x of gi.moves({verbose:true}))
+    if(x.captured && fresh(x.to) && V[x.captured]>=3 && (!c || V[x.captured]>V[c.captured])) c=x;
+  if(!c) return null;
+  const gc=new Chess(fens[i]);
+  gc.move({from:c.from, to:c.to, promotion:c.promotion});
+  const base=matOf(g0.board(),me), dCap=matOf(gc.board(),me)-base;
+  if(dCap > -2) return null; // меньше 2 единиц — не жертва
+  return {i, c, gc, base, dCap};
+}
+// ---- перепроверка жертв по спецификации (заменяет старую recheck) ----
+async function recheck(tok,chain){
+  const LOSS_CP=25, COMP_MARGIN=50, MIN_AFTER=60;
+  const rd=depR(), cache=new Map();
+  // Умный кэш: игнорируем счётчики полуходов и взятий на взятии, чтобы реже бить в движок
+  const key=f=>f.split(' ').slice(0,4).join(' '); 
+  const deep=async f=>{const k=key(f); if(!cache.has(k)){const r=await evalFen(f,rd,tok); if(tok.cancel)return r; cache.set(k,r)} return cache.get(k)};
+
+  // Собираем кандидатов через строгий предфильтр (sacCandidate)
+  const cand=[];
+  for(let i=1;i<=mv.length;i++){
+    const s=sacCandidate(i);
+    if(s) cand.push(s);
+  }
+
+  console.log('кандидатов на жертву после предфильтра:', cand.length, 'проверяем ходы:', cand.map(x=>x.i).join(','));
+
+  for(let k=0; k<cand.length; k++){
+    const {i, c, gc, base, dCap} = cand[k];
+    if(tok.cancel)return;
+    st(`Перепроверка ${k+1}/${cand.length}`);
+    const gi=new Chess(fens[i]), me=new Chess(fens[i-1]).turn();
+
+    const rb=await deep(fens[i-1]);
+    if(tok.cancel)return;
+    const ra=gi.game_over() ? {cp:gi.in_checkmate()?-10000:0, best:'', pv:[]} : await deep(fens[i]);
+    if(tok.cancel)return;
+    const before=w(rb.cp), after=-w(ra.cp), loss=before-after;
+    const mate=Math.abs(rb.cp)>=9000 || Math.abs(ra.cp)>=9000;
+    const strong=mate ? loss<=.04 : (rb.cp+ra.cp)<=LOSS_CP;
+
+    let brill=false, cpMe=null, comp=null;
+    if(strong){
+      const cu=c.from+c.to+(c.promotion||'');
+      let line;
+      if(ra.pv[0]===cu){
+        line=ra.pv; cpMe=-ra.cp;
+      } else {
+        if(gc.game_over()){
+          line=[cu]; cpMe=gc.in_checkmate()?-10000:0;
+        } else {
+          const rc=await deep(gc.fen());
+          if(tok.cancel)return;
+          line=[cu].concat(rc.pv); cpMe=rc.cp;
+        }
+      }
+      // НОВАЯ ЛОГИКА: выходим, как только материал отыгран (обычно 2-4 полухода), вместо слепого 9
+      comp = cpMe>=9000 || cpMe>=Math.max(rb.cp-COMP_MARGIN, MIN_AFTER);   // после взятия не хуже, чем было, и не просто «равно»
+      brill = comp && before<.6;                                             // в выигранной позиции бриллиантов нет
+    }
+
+    console.log(`#${i} ${mv[i-1].san}`, {потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
+
+    setNode(chain[i],{lab:label(loss, brill), best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
+    setNode(chain[i-1],{mate:Math.abs(rb.cp)>=10000, best:rb.best, ev:wp(i-1, rb.cp)});
+    renderMoves();
+  }
+  draw(pos);
+}
