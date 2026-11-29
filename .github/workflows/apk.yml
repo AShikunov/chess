@@ -23,11 +23,42 @@ jobs:
           B=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
           curl -fL $B/stockfish-19-lite-single.js   -o www/stockfish-19-lite-single.js
           curl -fL $B/stockfish-19-lite-single.wasm -o www/stockfish-19-lite-single.wasm
+          curl -fL $B/stockfish-19-lite.js   -o www/stockfish-19-lite.js
+          curl -fL $B/stockfish-19-lite.wasm -o www/stockfish-19-lite.wasm
           ls -lh www
 
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
+      - name: COOP/COEP в MainActivity
+        run: |
+          f=$(find android -name MainActivity.java | head -1)
+          pkg=$(grep -m1 '^package' "$f")
+          cat > "$f" <<EOF
+          $pkg
+          import android.webkit.*;
+          import java.util.*;
+          import com.getcapacitor.*;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onStart() {
+              super.onStart();
+              getBridge().setWebViewClient(new BridgeWebViewClient(getBridge()) {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                  WebResourceResponse res = super.shouldInterceptRequest(v, r);
+                  if (res != null) {
+                    Map<String,String> h = new HashMap<>();
+                    if (res.getResponseHeaders() != null) h.putAll(res.getResponseHeaders());
+                    h.put("Cross-Origin-Opener-Policy", "same-origin");
+                    h.put("Cross-Origin-Embedder-Policy", "credentialless");
+                    res.setResponseHeaders(h);
+                  }
+                  return res;
+                }
+              });
+            }
+          }
+          EOF
+          cat "$f"
       - name: Собрать APK
         run: cd android && ./gradlew assembleDebug
 
