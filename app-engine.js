@@ -2,18 +2,31 @@
 
 // ======== engine — Stockfish в воркере: очередь запросов, остановка поиска ========
 // ---- движок ----
-let sf, ready; const THR=self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1;
+function nativeSF(){   // нативный Stockfish (NDK) под интерфейс Worker
+  const P=Capacitor.registerPlugin('Stockfish'), L=new Set(), w={onerror:null};
+  let up=P.start();
+  up.catch(e=>w.onerror&&w.onerror(e));
+  const send=m=>{ up=up.then(()=>P.send({cmd:m})); };   // цепочка сохраняет порядок команд
+  w.postMessage=send;
+  w.addEventListener=(t,f)=>L.add(f);
+  w.removeEventListener=(t,f)=>L.delete(f);
+  P.addListener('out',e=>{ for(const f of [...L]) f({data:e.line}); });
+  send('setoption name Threads value '+Math.max(1,(navigator.hardwareConcurrency||4)-1));
+  send('setoption name Hash value 128');
+  return w;
+}
+let sf, ready;
 ready=new Promise((res,rej)=>{
-  try{ sf=new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
+  try{ sf=(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())?nativeSF():new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить движок: '+e.message)); return; }
   sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
   const t=setTimeout(()=>rej(new Error('Движок не отвечает (20 с)')),20000);
   const h=e=>{const l=String(e.data).trim();
-    if(l==='uciok'){sf.postMessage('setoption name Threads value '+THR);sf.postMessage('setoption name Hash value 64');sf.postMessage('isready');}
+    if(l==='uciok')sf.postMessage('isready');
     if(l==='readyok'){clearTimeout(t);sf.removeEventListener('message',h);res();}};
   sf.addEventListener('message',h);
   sf.postMessage('uci');
 });
-ready.then(()=>st('Движок готов, потоков: '+THR+' | isolated='+self.crossOriginIsolated+' | SAB='+(typeof SharedArrayBuffer)+' | '+ENGINE),e=>st(e.message));
+ready.then(()=>st('Движок готов'),e=>st(e.message));
 // ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
 const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
 let OPN=null;

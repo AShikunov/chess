@@ -3,7 +3,7 @@
 // ======== core — общие помощники, константы, состояние партии ========
 const $=id=>document.getElementById(id);
 const st=t=>{$('st').textContent=t};
-const ENGINE=self.crossOriginIsolated?'stockfish-19-lite.js':'stockfish-19-lite-single.js';
+const ENGINE='stockfish-19-lite-single.js';
 const V={p:1,n:3,b:3,r:5,q:9,k:0};
 const G={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
 const L={
