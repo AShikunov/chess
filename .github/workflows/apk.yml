@@ -17,6 +17,7 @@ jobs:
         run: |
           mkdir www
           cp index.html style.css app-*.js www/
+          cp -r openings www/
           curl -fL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js -o www/chess.min.js
           sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js#chess.min.js#' www/index.html
           B=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
