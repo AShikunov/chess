@@ -21,7 +21,7 @@ async function botTurn(){
   const n=cur, g0=epoch, c=new Chess(n.fen);
   if(c.turn()!==botSide)return;
   if(c.game_over()){st('Партия окончена');return}
-  const elo=Math.max(100,Math.min(3190,+$('pel').value||800)), plan=botPlan(elo);
+  const raw=Math.max(100,Math.min(3190,+$('pel').value||800)), elo=raw<=300?Math.round(100+(raw-100)*1700/200):Math.round(1800+(raw-300)*1390/2890), plan=botPlan(elo);
   let b;
   if(Math.random()<plan.rnd){   // «зевок»: случайный легальный ход
     const ms=c.moves({verbose:true}), m=ms[Math.floor(Math.random()*ms.length)]; b=m.from+m.to;
@@ -86,9 +86,9 @@ async function playMove(from,to,promo='q'){
     if(n.best===undefined)await evalNode(n);
     await evalNode(node);
     if(g0!==epoch)return;                                  // за это время открыли другую партию
-    const s=pw(node.ply)?1:-1, before=s*n.ev, after=s*node.ev, loss=before-after;
-    const brill=loss<.02&&sac&&after>-.1&&before<.6;
-    setNode(node,{lab:label(loss,brill,node.fen)});
+    const s=pw(node.ply)?1:-1, eb=(s*n.ev+1)/2, ea=(s*node.ev+1)/2, loss=Math.max(0,eb-ea);   // EP_loss, 0…1
+    const brill=loss<=.02&&sac&&ea>=.45&&eb<=.85;
+    setNode(node,{lab:label(loss,brill,node.fen,{isBest:n.best===uci(node.mv)})});
     renderMoves(); draw(pos);
     if(cur===node&&(node.lab===L.br||node.lab===L.blun))sound(node.ply);
     st('');
@@ -143,10 +143,17 @@ function parseHead(t,n){   // заголовки [White "…"], TimeControl и �
 function fmtT(t){ if(t==null)return '—'; t=Math.max(0,t); const h=Math.floor(t/3600), m=Math.floor(t/60)%60, s=t%60;
   return (h?h+':'+String(m).padStart(2,'0'):m)+':'+(t<20&&!h?s.toFixed(1).padStart(4,'0'):String(Math.floor(s)).padStart(2,'0')); }
 function capOf(){ const a={w:[],b:[]}; for(let x=cur;x&&x.parent;x=x.parent)if(x.mv.captured)a[pw(x.ply)?'w':'b'].push(x.mv.captured); return a; }
-function accOf(c){   // точность: 103.1668·e^(−0.04354·средняя потеря в п.п. вероятности победы) − 3.1669 (по основной линии)
-  let s=0,n=0;
-  for(let x=root.kids[0];x;x=x.kids[0]){ if(x.loss===undefined||(pw(x.ply)?'w':'b')!==c)continue; s+=x.loss; n++; }
-  return n?Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*(s/n*50))-3.1669)):null;   // loss в нашей шкале −1…1, ×50 = п.п.
+function accOf(c){   // точность хода 103.1668·e^(−4.354·EP_loss) − 3.1669, среднее с весом = волатильность оценок в окне ±2 хода; книжные ходы не считаются
+  const xs=[]; for(let x=root.kids[0];x;x=x.kids[0])xs.push(x);
+  let s=0,ws=0;
+  xs.forEach((x,i)=>{
+    if(x.loss===undefined||(x.lab&&x.lab.book)||(pw(x.ply)?'w':'b')!==c)return;
+    const a=Math.max(0,Math.min(100,103.1668*Math.exp(-4.354*x.loss)-3.1669));
+    const e=xs.slice(Math.max(0,i-2),i+3).filter(y=>y.ev!==undefined).map(y=>(y.ev+1)*50), mu=e.reduce((p,q)=>p+q,0)/(e.length||1);
+    const wt=Math.max(.5,Math.min(12,Math.sqrt(e.reduce((p,q)=>p+(q-mu)**2,0)/(e.length||1))));
+    s+=a*wt; ws+=wt;
+  });
+  return ws?s/ws:null;
 }
 function clockOf(c){
   const path=[]; for(let x=cur;x&&x.parent;x=x.parent)path.unshift(x);
@@ -159,13 +166,40 @@ function hdrHtml(c){
   const cp=capOf()[c].sort((a,b)=>VAL[b]-VAL[a]), d=cur?matOf(new Chess(cur.fen).board(),c):0, a=root?accOf(c):null;
   let ck=''; if(HD&&HD.clk){ const q=clockOf(c), u=document.querySelector('input[name=ck]:checked').value==='used';
     ck=`<span class="ck ${c}">${fmtT(q&&(u?q.used:q.left))}</span>`; }
-  return `<div class=pi><span class="nk ${c}">${esc(nm)}${el?`<i>${esc(el)}</i>`:''}</span><div class=cp>`
+  return `<div class=pi><span class="nk ${c}">${esc(nm)}${el?`<i>${esc(el)}</i>`:''}</span></div><div class=pr><div class=cp>`
     +(cp.length?`<span class="g ${c==='w'?'cb':'cw'}">${cp.map(t=>G[t]+'\uFE0E').join('')}</span>`:'')+(d>0?`<b>+${d}</b>`:'')
-    +`</div></div><div class=pr>${a==null?'':`<span class=ac title="Точность">${a.toFixed(1)}%</span>`}${ck}</div>`;
+    +`</div>${a==null?'':`<span class=ac title="Точность">${a.toFixed(1)}%</span>`}${ck}</div>`;
 }
-function drawHdr(){ $('pT').innerHTML=hdrHtml(flip?'w':'b'); $('pB').innerHTML=hdrHtml(flip?'b':'w'); }
-const CNT=[['!!','Бриллиантовые','#26c2a3'],['★','Лучшие','#81b64c'],['📖','Дебют','#a88865'],['','Хорошие','#9a9894'],['?!','Неточности','#f7c631'],['?','Ошибки','#e58f2a'],['??','Зевки','#ca3431']];
-function drawCounts(){   // сколько ходов каждого вида у белых (слева) и у чёрных (справа), основная линия
+// ---- полоса ходов (настройка «Ходы: Полоса»): по центру текущий ход, полосу крутят пальцем или колесом ----
+let ribUser=false;
+function drawRib(){
+  const r=$('rib'); if(!r||!document.body.classList.contains('rib')||!lineNodes.length)return;
+  const key=lineNodes.map(n=>n.id+(n.lab?n.lab.s:'')).join(',');
+  if(r.dataset.k!==key){
+    r.dataset.k=key; r.replaceChildren();
+    for(const n of lineNodes){
+      const e=document.createElement('span'); e.className='rc'; e.dataset.p=n.ply;
+      if(n.parent){ const l=n.lab; e.innerHTML=(pw(n.ply)?Math.ceil((n.ply+P0)/2)+'. ':(n===lineNodes[1]?(n.ply+P0)/2+'… ':''))+n.mv.san+(l&&l.s?` <b style="color:${l.c}">${l.s}</b>`:''); }
+      else e.textContent='Старт';
+      e.onclick=()=>ribGo(n.ply); r.appendChild(e);
+    }
+  }
+  let on=null; for(const e of r.children){ const f=+e.dataset.p===pos; e.classList.toggle('on',f); if(f)on=e; }
+  if(on&&!ribUser)r.scrollLeft=on.offsetLeft+on.offsetWidth/2-r.clientWidth/2;
+}
+function ribGo(p){ const n=lineNodes[p]; if(!n||n.ev===undefined||n===cur)return; markPath(n); sel=null; syncLine(n); draw(n.ply); }   // как goNode, но без звука
+$('rib').onscroll=()=>{   // ход, оказавшийся по центру, становится текущим
+  const r=$('rib'), c=r.scrollLeft+r.clientWidth/2; let b=null,bd=1e9;
+  for(const e of r.children){ const d=Math.abs(e.offsetLeft+e.offsetWidth/2-c); if(d<bd){bd=d;b=e} }
+  if(!b||+b.dataset.p===pos)return;
+  ribUser=true; try{ ribGo(+b.dataset.p) } finally{ ribUser=false }
+};
+function drawHdr(){
+  const b=$('bar').getBoundingClientRect(), k=$('bcol').getBoundingClientRect();   // ники уезжают влево над шкалу, если она в одном ряду с доской
+  $('bcol').style.setProperty('--bw',(b.top<k.bottom&&b.bottom>k.top&&b.left<k.left?k.left-b.left:0)+'px');
+  $('pT').innerHTML=hdrHtml(flip?'w':'b'); $('pB').innerHTML=hdrHtml(flip?'b':'w'); drawRib();
+}
+const CNT=[['!!','Бриллиантовые','#26c2a3'],['!','Сильные','#5c8bb0'],['★','Лучшие','#81b64c'],['✓','Отличные','#96bc4b'],['📖','Дебют','#a88865'],['','Хорошие','#9a9894'],['?!','Неточности','#f7c631'],['?','Ошибки','#e58f2a'],['✗','Упущенные','#e0629c'],['??','Зевки','#ca3431']];function drawCounts(){   // сколько ходов каждого вида у белых (слева) и у чёрных (справа), основная линия
   const el=$('cnt'); if(!el||!root)return;
   const c={w:{},b:{}};
   for(let x=root.kids[0];x;x=x.kids[0]){ if(!x.lab||x.lab.tmp)continue; const s=c[pw(x.ply)?'w':'b']; s[x.lab.s]=(s[x.lab.s]||0)+1; }
@@ -173,7 +207,11 @@ function drawCounts(){   // сколько ходов каждого вида у
 }
 
 // ======== export — PGN (если есть ветки — выбор линии по цвету плашки) и FEN ========
-function dl(name,txt){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
+async function dl(name,txt){   // копируем в буфер обмена (на телефоне файл неудобен); если буфер недоступен — скачиваем файл
+  try{ await navigator.clipboard.writeText(txt); st('Скопировано в буфер: '+name); return }catch(e){}
+  try{ const t=document.createElement('textarea'); t.value=txt; t.style.cssText='position:fixed;opacity:0'; document.body.appendChild(t); t.select(); const ok=document.execCommand('copy'); t.remove(); if(ok){ st('Скопировано в буфер: '+name); return } }catch(e){}
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
 function lineFrom(n){ const p=[]; for(let x=n;x;x=x.parent)p.unshift(x); for(let x=n;x.kids.length;){x=x.kids[0];p.push(x)} return p.slice(1); }   // от корня через n и дальше по основному продолжению
 function pgnOf(nodes,res){
   const h=HD||{}, d=new Date().toISOString().slice(0,10).replace(/-/g,'.');
@@ -213,6 +251,10 @@ $('bc').onclick=async()=>{   // крестик у навигации: ходы, 
 $('lx').onclick=()=>{ $('glist').innerHTML=''; $('ls').textContent=''; $('lx').hidden=true };   // закрыть список партий
 try{ $('promo').checked=localStorage.getItem('promo')!=='0' }catch(e){}
 $('promo').onchange=()=>{ try{localStorage.setItem('promo',$('promo').checked?'1':'0')}catch(e){} };
+// ---- вид ходов: список или полоса ----
+try{ document.querySelector('input[name=mvw][value='+(localStorage.getItem('mvw')||'list')+']').checked=true }catch(e){}
+const mvwApply=()=>{ const v=document.querySelector('input[name=mvw]:checked').value; try{localStorage.setItem('mvw',v)}catch(e){} document.body.classList.toggle('rib',v==='rib'); $('rib').dataset.k=''; drawRib(); };
+document.querySelectorAll('input[name=mvw]').forEach(x=>x.onchange=mvwApply); mvwApply();
 // ---- старт: доска видна сразу (грузится последним, когда всё остальное уже определено) ----
 if(location.protocol==='file:')st('Открой через http:// (python -m http.server), двойной клик не работает');
 if(typeof Chess!=='undefined'){ newTree(new Chess().fen()); draw(0); }

@@ -98,7 +98,7 @@ function drawArrows(i,mz){
   if(mode==='next'&&best[i])s=arrow(best[i],'#2f7de1');
   if(mode==='better'&&i>0){
     const m=mv[i-1],l=lab[i-1],b=best[i-1];
-    if(l&&l!==L.best&&l!==L.br&&!l.book&&b&&b!==m.from+m.to+(m.promotion||''))s=arrow(b,'#2e9e5b');
+    if(l&&l!==L.best&&l!==L.great&&l!==L.br&&!l.book&&b&&b!==m.from+m.to+(m.promotion||''))s=arrow(b,'#2e9e5b');
   }
   $('ov').innerHTML=zoneSvg(mz)+`<g opacity=".85">${s}</g>`;
 }

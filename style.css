@@ -154,3 +154,16 @@ input[type=range],input[type=checkbox]{accent-color:#d97757}
 #exv{display:inline-flex;gap:4px;flex-wrap:wrap}
 .nobot #pa,.nobot #pc{display:none!important}
 .noexp #ex,.noexp #exc{display:none!important}
+/* --- ники слева (над шкалой) покрупнее, съеденные фигуры справа --- */
+.pn{margin-left:calc(-1*var(--bw,0px))}
+.pi{line-height:24px}
+.nk{font-size:17px;line-height:24px}
+.pr .cp{white-space:nowrap}
+/* --- полоса ходов (настройка «Ходы: Полоса») --- */
+#rib{display:none;position:relative;margin-top:8px;overflow-x:auto;scroll-snap-type:x mandatory;white-space:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#rib::-webkit-scrollbar{display:none}
+#rib::before,#rib::after{content:'';flex:0 0 50%}
+.rib #rib{display:flex}
+.rib #moves,.rib #fl{display:none}
+.rc{flex:none;scroll-snap-align:center;box-sizing:border-box;padding:6px 10px;margin:0 2px;border-radius:6px;background:#3a3835;cursor:pointer;font-size:17px;opacity:.6}
+.rc.on{background:#6b6a67;opacity:1;font-weight:700}

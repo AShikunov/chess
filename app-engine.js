@@ -64,15 +64,15 @@ function evalEng(fen,depth,tok){
   const p=engQ.then(()=>{
     if(tok&&tok.cancel)return{cp:0,best:'',pv:[],cancelled:true};
     return new Promise(res=>{
-      let cp=0,pv=[];
+      let cp=0,cp2=null,pv=[];
       const h=e=>{const l=e.data; if(typeof l!=='string')return;
-        const m=l.match(/score (cp|mate) (-?\d+)/);
-        if(m)cp=m[1]=='cp'?+m[2]:(m[2]>0?1:-1)*10000;
-        const q=l.match(/ pv (.+)$/); if(q)pv=q[1].trim().split(' ');
-        if(l.startsWith('bestmove')){sf.removeEventListener('message',h);running=null;res({cp,best:l.split(' ')[1],pv,cancelled:!!(tok&&tok.cancel)});}};
+        const m=l.match(/score (cp|mate) (-?\d+)/), k=l.match(/multipv (\d+)/), pi=k?+k[1]:1;
+        if(m){ const v=m[1]=='cp'?+m[2]:(m[2]>0?1:-1)*(100000-Math.abs(+m[2])); if(pi===1)cp=v; else if(pi===2)cp2=v; }   // мат в N: ±(100000−N)
+        const q=l.match(/ pv (.+)$/); if(q&&pi===1)pv=q[1].trim().split(' ');
+        if(l.startsWith('bestmove')){sf.removeEventListener('message',h);running=null;res({cp,cp2,best:l.split(' ')[1],pv,cancelled:!!(tok&&tok.cancel)});}};
       sf.addEventListener('message',h);
       running=tok||null;
-      sf.postMessage('position fen '+fen); sf.postMessage('go depth '+((depth||depQ())));
+      sf.postMessage('setoption name MultiPV value 2'); sf.postMessage('position fen '+fen); sf.postMessage('go depth '+((depth||depQ())));
     });
   });
   engQ=p.catch(()=>{}); return p;
@@ -105,10 +105,11 @@ function isSac(g,m){
   return g.moves({verbose:true}).some(x=>x.to===m.to&&x.captured&&V[x.piece]<pv);
 }
 // ======== analysis — разметка партии: метки ходов, анализ, перепроверка жертв (бриллианты) ========
-function label(loss,brill,fen){
+function label(loss,brill,fen,x){   // loss — EP_loss (0…1); x={isBest,great,miss}
   const bk=fen&&bookOf(fen); if(bk)return{s:'📖',c:'#a88865',n:bk.name,book:1};   // ход приводит в позицию из дебютной книги
-  if(brill)return L.br; if(loss<.02)return L.best; if(loss<.1)return L.ok;
-  if(loss<.2)return L.inac; if(loss<.3)return L.mis; return L.blun;
+  x=x||{}; if(brill)return L.br; if(x.miss)return L.miss; if(x.great)return L.great;
+  if(x.isBest||loss<=0)return L.best; if(loss<=.02)return L.exc; if(loss<=.05)return L.ok;
+  if(loss<=.1)return L.inac; if(loss<=.2)return L.mis; return L.blun;
 }
 
 // ---- анализ: можно прервать кнопкой «Стоп» или выбором другой партии ----
@@ -155,9 +156,13 @@ async function run(tok){
       const n=chain[i], m=n.mv, g2=new Chess(n.fen);
       const r=g2.in_checkmate()?{cp:-10000}:g2.game_over()?{cp:0}:await evalFen(n.fen,undefined,tok);
       if(tok.cancel)return;
-      const before=w(prev.cp), after=-w(r.cp), loss=before-after;
-      const brill=depR()<=depQ()&&loss<.02&&after>-.1&&before<.6&&!!sacCandidate(i);   // с перепроверкой «!!» ставит только она
-      setNode(n,{lab:label(loss,brill,n.fen),loss:Math.max(0,loss),mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
+      const eb=epOf(prev.cp), ea=epOf(-r.cp), loss=Math.max(0,eb-ea);   // EP_loss: потеря ожидаемых очков, 0…1
+      const pm=chain[i-1].mv, pl=chain[i-1].lab, recap=!!(m.captured&&pm&&pm.captured&&pm.to===m.to);
+      const x={isBest:prev.best===uci(m),
+        great:loss<=.01&&prev.cp2!=null&&eb-epOf(prev.cp2)>=.15&&!recap,   // единственный/сильный ход, не простое взятие обратно
+        miss:i>1&&!!pl&&(pl===L.mis||pl===L.blun)&&eb>=.7&&loss>=.1&&ea<=.55};   // соперник ошибся, а ход не наказал
+      const brill=depR()<=depQ()&&loss<=.02&&ea>=.45&&eb<=.85&&!!sacCandidate(i);   // с перепроверкой «!!» ставит только она
+      setNode(n,{lab:label(loss,brill,n.fen,x),x,loss,mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
       renderMoves(); prev=r; st(`${i}/${chain.length-1}`);
     }
     if(depR()>depQ())await recheck(tok,chain); if(tok.cancel)return; st('Готово');
@@ -207,9 +212,9 @@ async function recheck(tok,chain){
     if(tok.cancel)return;
     const ra=gi.game_over() ? {cp:gi.in_checkmate()?-10000:0, best:'', pv:[]} : await deep(fens[i]);
     if(tok.cancel)return;
-    const before=w(rb.cp), after=-w(ra.cp), loss=before-after;
+    const loss=Math.max(0,epOf(rb.cp)-epOf(-ra.cp));   // EP_loss
     const mate=Math.abs(rb.cp)>=9000 || Math.abs(ra.cp)>=9000;
-    const strong=mate ? loss<=.04 : (rb.cp+ra.cp)<=LOSS_CP;
+    const strong=loss<=.02;   // EP_loss ≤ 0.02
 
     let brill=false, cpMe=null, comp=null;
     if(strong){
@@ -228,12 +233,12 @@ async function recheck(tok,chain){
       }
       // НОВАЯ ЛОГИКА: выходим, как только материал отыгран (обычно 2-4 полухода), вместо слепого 9
       comp = cpMe>=9000 || cpMe>=Math.max(rb.cp-COMP_MARGIN, MIN_AFTER);   // после взятия не хуже, чем было, и не просто «равно»
-      brill = comp && before<.6;                                             // в выигранной позиции бриллиантов нет
+      brill = comp && epOf(-ra.cp)>=.45 && epOf(rb.cp)<=.85;   // после хода не проигрыш, до хода не выигрыш                                           // в выигранной позиции бриллиантов нет
     }
 
     console.log(`#${i} ${mv[i-1].san}`, {потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
 
-    setNode(chain[i],{lab:label(loss, brill, chain[i].fen), loss:Math.max(0,loss), best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
+    setNode(chain[i],{lab:label(loss, brill, chain[i].fen, {...chain[i].x, isBest:rb.best===uci(mv[i-1])}), loss, best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
     setNode(chain[i-1],{mate:Math.abs(rb.cp)>=10000, best:rb.best, ev:wp(i-1, rb.cp)});
     renderMoves();
   }

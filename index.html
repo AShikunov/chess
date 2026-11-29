@@ -30,6 +30,8 @@
 <span class=brk></span>
 <div class="pl md" style="--i:7">Время: <span class=seg><label><input type=radio name=ck value=left checked><span>Осталось</span></label><label><input type=radio name=ck value=used><span>Прошло</span></label></span></div>
 <span class=brk></span>
+<div class="pl md" style="--i:8">Ходы: <span class=seg><label><input type=radio name=mvw value=list checked><span>Список</span></label><label><input type=radio name=mvw value=rib><span>Полоса</span></label></span></div>
+<span class=brk></span>
 <span id=st></span></div>
 <div><input id=nick placeholder="ник на chess.com"> <button id=load>Загрузить</button> <span id=ls></span> <button id=lx hidden title="Закрыть список" aria-label="Закрыть список">✕</button></div>
 <div class=grow><div id=glist></div><div id=gr><svg id=gsv></svg></div><div id=cnt></div></div>
@@ -43,6 +45,7 @@
  <div id=side>
   <div id=cap></div>
   <div id=ctl><button id=bc title="Очистить ходы и PGN" aria-label="Очистить ходы и PGN">✕</button><button id=b0>⏮</button><button id=b1>◀</button><button id=b2>▶</button><button id=b3>⏭</button><button id=bf>⇅</button><button id=pa>Бот</button><span id=pc><span class=bsw><button id=pbb>Чёрные</button><button id=pbw>Белые</button></span><input id=pel type=number min=100 max=3190 step=50 value=800 title="Рейтинг бота (Elo 100–3190)"><button id=px title="Выключить бота" aria-label="Выключить бота">✕</button></span><button id=ex>Экспорт</button><span id=exc><button id=exg>PGN</button><button id=exf>FEN</button><span id=exv></span><button id=exx title="Отмена" aria-label="Отмена">✕</button></span></div>
+  <div id=rib></div>
   <div id=moves></div>
  </div>
 </div>

@@ -9,8 +9,10 @@ const G={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
 const L={
  br:{s:'!!',c:'#26c2a3',n:'Бриллиантовый'}, best:{s:'★',c:'#81b64c',n:'Лучший ход'},
  ok:{s:'',c:'',n:'Нормальный ход'}, inac:{s:'?!',c:'#f7c631',n:'Неточность',bad:1},
- mis:{s:'?',c:'#e58f2a',n:'Ошибка',bad:1}, blun:{s:'??',c:'#ca3431',n:'Зевок',bad:1}};
-const w=cp=>2/(1+Math.exp(-0.00368208*cp))-1;
+ mis:{s:'?',c:'#e58f2a',n:'Ошибка',bad:1}, blun:{s:'??',c:'#ca3431',n:'Зевок',bad:1},
+ exc:{s:'✓',c:'#96bc4b',n:'Отличный ход'}, great:{s:'!',c:'#5c8bb0',n:'Сильный ход'}, miss:{s:'✗',c:'#e0629c',n:'Упущенный шанс',bad:1}};const w=cp=>2/(1+Math.exp(-0.00368208*cp))-1;
+const epOf=cp=>{ if(Math.abs(cp)>=10000){ const N=Math.abs(cp)>=50000?100000-Math.abs(cp):0; return cp>0?1-0.0001*N:0 } return 1/(1+Math.exp(-0.00368208*cp)) };   // Expected Points 0…1 для ходящего; мат: +M → 1−0.0001·N, −M → 0
+const uci=m=>m.from+m.to+(m.promotion||'');
 const wp=(i,cp)=>((i+P0)%2?-1:1)*w(cp), pw=i=>(i+P0)%2===1;   // pw — ход номер i сделали белые; P0=1, если с позиции (FEN) ходят чёрные
 let P0=0,HD=null,fens=[],mv=[],ev=[0],best=[],lab=[],pvs=[],lineNodes=[],pos=0,flip=false;
 let root=null,cur=null,nid=0,colN=0,zTop=0;
@@ -64,7 +66,13 @@ function delVar(v){
   x.kids.splice(k,1); if(x.sel===k)x.sel=0; else if(x.sel>k)x.sel--;
   syncLine(inside?x:cur); renderMoves(); draw(pos);
 }
-
+function delLast(v){   // убрать последний ход ветки; остался один ход — уходит вся ветка
+  let l=v; while(l.kids.length)l=l.kids[0];
+  if(l===v){delVar(v);return}
+  const p=l.parent; if(p.kids.length>1){st('У этого хода есть вложенные ветки — сначала убери их');return}
+  p.kids.pop(); p.sel=0;
+  syncLine(cur===l?p:cur); renderMoves(); draw(pos);
+}
 // ======== moves — список ходов: чипы и перетаскиваемые плашки веток ========
 // ---- список ходов: чипы + плашки поверх них ----
 function chainOf(s){const a=[];for(let x=s;x&&x.lab;x=x.kids[0])a.push(x);return a}
@@ -113,6 +121,8 @@ function makePlate(cont,v,j,anchorEl,firstEl,cover){
   const chain=chainOf(v), sub=mount(el,chain,chain,true,null);   // внутри плашки та же механика: свои ветки — свои плашки
   const px=document.createElement('span'); px.className='px'; px.textContent='×'; px.title='Удалить эту ветку';
   px.onclick=q=>{q.stopPropagation();delVar(v)};
+  const pu=document.createElement('span'); pu.className='px'; pu.textContent='⌫'; pu.title='Убрать последний ход ветки'; pu.onclick=q=>{q.stopPropagation();delLast(v)};
+  el.appendChild(pu);
   el.appendChild(px);
   const off=(j-1)*7, put=()=>{el.style.transform=v.free?'':`translate(${(v.dx||0)+off}px,${(v.dy||0)+off}px)`};
   const front=()=>{v.z=++zTop;el.style.zIndex=2+v.z};
