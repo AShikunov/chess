@@ -51,7 +51,7 @@ function draw(i){
   }
   $('cap').textContent=cap;
   document.querySelectorAll('.ch.on').forEach(x=>x.classList.remove('on'));
-  const ce=$('n'+cur.id); if(ce){ce.classList.add('on');ce.scrollIntoView({block:'nearest'})}
+  const ce=$('n'+cur.id); if(ce){ce.classList.add('on');const sd=$('side'),a=ce.getBoundingClientRect(),b=sd.getBoundingClientRect(),t=b.top+$('ctl').offsetHeight;if(a.top<t)sd.scrollTop-=t-a.top;else if(a.bottom>b.bottom)sd.scrollTop+=a.bottom-b.bottom}
   drawSel(); autoHint();
 }
 

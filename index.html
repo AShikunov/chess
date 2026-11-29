@@ -10,22 +10,29 @@
 <body>
 <textarea id=pgn placeholder="Вставь PGN"></textarea>
 <div id=top><button id=go>Разметить</button><button id=clr title="Очистить поле PGN">Очистить</button><button id=gear title="Настройки" aria-label="Настройки" aria-expanded="false">⚙</button>
-<div class=pl style="--i:0">Глубина: быстро <b id=dv>14</b>, перепроверка <b id=dv2>20</b> <span class=dr><i class=tr></i><i id=drf></i><input type=range id=dep min=6 max=26 value=14><input type=range id=dep2 min=6 max=26 value=20></span></div>
-<label class=pl style="--i:1"><input type=checkbox id=snd checked> звук</label>
-<div class=pl style="--i:2">Стрелки: <span class=seg><label><input type=radio name=ar value=better checked><span>Лучше было</span></label><label><input type=radio name=ar value=off><span>Выкл</span></label><label><input type=radio name=ar value=next><span>Лучший</span></label></span></div>
-<div class=pl style="--i:3">Висящие: <span class=seg><label><input type=radio name=hg value=off checked><span>Выкл</span></label><label><input type=radio name=hg value=my><span>Мои</span></label><label><input type=radio name=hg value=opp><span>Чужие</span></label><label><input type=radio name=hg value=all><span>Все</span></label></span></div>
-<div class=pl style="--i:4">Мат: <span class=seg><label><input type=radio name=mt value=off checked><span>Выкл</span></label><label><input type=radio name=mt value=3><span>3×3</span></label><label><input type=radio name=mt value=5><span>5×5</span></label></span></div>
-<label class=pl style="--i:5"><input type=checkbox id=bubs checked> пузырьки</label>
-<label class=pl style="--i:6"><input type=checkbox id=promo checked> выбор фигуры при превращении</label>
+<div class="pl sl" style="--i:0"><span>Глубина: быстро <b id=dv>14</b>, перепроверка <b id=dv2>20</b></span> <span class=dr><i class=tr></i><i id=drf></i><input type=range id=dep min=6 max=26 value=14><input type=range id=dep2 min=6 max=26 value=20></span></div>
+<span class=brk></span>
+<label class="pl tg" style="--i:1"><span>звук</span><input type=checkbox id=snd checked></label>
+<span class=brk></span>
+<label class="pl tg" style="--i:2"><span>пузырьки</span><input type=checkbox id=bubs checked></label>
+<span class=brk></span>
+<label class="pl tg" style="--i:3"><span>выбор фигуры при превращении</span><input type=checkbox id=promo checked></label>
+<span class=brk></span>
+<div class="pl md" style="--i:4">Стрелки: <span class=seg><label><input type=radio name=ar value=better checked><span>Лучше было</span></label><label><input type=radio name=ar value=off><span>Выкл</span></label><label><input type=radio name=ar value=next><span>Лучший</span></label></span></div>
+<span class=brk></span>
+<div class="pl md" style="--i:5">Висящие: <span class=seg><label><input type=radio name=hg value=off checked><span>Выкл</span></label><label><input type=radio name=hg value=my><span>Мои</span></label><label><input type=radio name=hg value=opp><span>Чужие</span></label><label><input type=radio name=hg value=all><span>Все</span></label></span></div>
+<span class=brk></span>
+<div class="pl md" style="--i:6">Мат: <span class=seg><label><input type=radio name=mt value=off checked><span>Выкл</span></label><label><input type=radio name=mt value=3><span>3×3</span></label><label><input type=radio name=mt value=5><span>5×5</span></label></span></div>
+<span class=brk></span>
 <span id=st></span></div>
-<div><input id=nick placeholder="ник на chess.com"> <button id=load>Загрузить партии</button> <span id=ls></span> <button id=lx hidden title="Закрыть список" aria-label="Закрыть список">✕</button></div>
+<div><input id=nick placeholder="ник на chess.com"> <button id=load>Загрузить</button> <span id=ls></span> <button id=lx hidden title="Закрыть список" aria-label="Закрыть список">✕</button></div>
 <div class=grow><div id=glist></div><div id=gr><svg id=gsv></svg></div></div>
 <div id=wrap>
  <div id=bar><div id=fill></div><canvas id=bubc></canvas><div id=advT></div><div id=evW class=evn></div><div id=evB class=evn></div></div>
  <div id=bw><div id=board></div><svg id=ov viewBox="0 0 8 8"></svg></div>
  <div id=side>
   <div id=cap></div>
-  <div id=ctl><button id=bc title="Очистить ходы и PGN" aria-label="Очистить ходы и PGN">✕</button><button id=b0>⏮</button><button id=b1>◀</button><button id=b2>▶</button><button id=b3>⏭</button><button id=bf>⇅</button><button id=pa>Доиграть с ИИ</button><span id=pc><span class=bsw><button id=pbb>Чёрные</button><button id=pbw>Белые</button></span><input id=pel type=number min=100 max=3190 step=50 value=800 title="Рейтинг бота (Elo 100–3190)"><button id=px title="Выключить бота" aria-label="Выключить бота">✕</button></span></div>
+  <div id=ctl><button id=bc title="Очистить ходы и PGN" aria-label="Очистить ходы и PGN">✕</button><button id=b0>⏮</button><button id=b1>◀</button><button id=b2>▶</button><button id=b3>⏭</button><button id=bf>⇅</button><button id=pa>Бот</button><span id=pc><span class=bsw><button id=pbb>Чёрные</button><button id=pbw>Белые</button></span><input id=pel type=number min=100 max=3190 step=50 value=800 title="Рейтинг бота (Elo 100–3190)"><button id=px title="Выключить бота" aria-label="Выключить бота">✕</button></span></div>
   <div id=moves></div>
  </div>
 </div>
