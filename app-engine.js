@@ -13,7 +13,7 @@ ready=new Promise((res,rej)=>{
   sf.addEventListener('message',h);
   sf.postMessage('uci');
 });
-ready.then(()=>st('Движок готов, потоков: '+THR+(self.crossOriginIsolated?'':' (single)')),e=>st(e.message));
+ready.then(()=>st('Движок готов, потоков: '+THR+' | isolated='+self.crossOriginIsolated+' | SAB='+(typeof SharedArrayBuffer)+' | '+ENGINE),e=>st(e.message));
 // ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
 const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
 let OPN=null;
