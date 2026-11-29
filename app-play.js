@@ -217,3 +217,16 @@ $('promo').onchange=()=>{ try{localStorage.setItem('promo',$('promo').checked?'1
 if(location.protocol==='file:')st('Открой через http:// (python -m http.server), двойной клик не работает');
 if(typeof Chess!=='undefined'){ newTree(new Chess().fen()); draw(0); }
 else st('chess.js не загрузился (нет интернета или блокировка CDN)');
+// высота счётчика = высота графика (юзер тянет угол #gr — счётчик растёт следом)
+{
+  const sync=()=>{
+    const g=document.getElementById('gr');
+    const c=document.getElementById('cnt');
+    if(!g||!c)return;
+    const h=g.getBoundingClientRect().height;
+    if(h>0) c.style.height=h+'px';
+  };
+  if(window.ResizeObserver) new ResizeObserver(sync).observe(document.getElementById('gr'));
+  sync();
+  addEventListener('load',sync);
+}

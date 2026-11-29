@@ -36,7 +36,14 @@ input[type=range],input[type=checkbox]{accent-color:#d97757}
 .hg::after,.ho::after{content:"";position:absolute;inset:3px;border:3px solid #ca3431;border-radius:50%;box-shadow:0 0 6px #ca3431;pointer-events:none}
 .ho::after{border-color:#f7931e;box-shadow:0 0 6px #f7931e}
 /* --- график перевеса --- */
-#gr{flex:0 1 auto;width:100%;min-width:200px;height:110px;resize:both;overflow:hidden;background:#2b2a28;border-radius:6px;margin-right:12px}
+#gr{
+  flex:0 0 auto;               /* вместо 0 1 auto — не сжимается, ширина из inline/явного */
+  width:320px;                 /* стартовая, не 100% */
+  min-width:200px;
+  height:110px;
+  resize:both;overflow:hidden;
+  background:#2b2a28;border-radius:6px;margin-right:12px;
+}
 #gsv{display:block;width:100%;height:100%;cursor:pointer}
 /* --- список ходов и плашки веток --- */
 #side{flex:0 1 auto;width:560px;max-width:100%;min-width:250px;height:var(--s);min-height:120px;resize:both;overflow:auto;scrollbar-gutter:stable}
@@ -123,8 +130,23 @@ input[type=range],input[type=checkbox]{accent-color:#d97757}
 .ck.w{background:#f0f0f0;color:#262421}.ck.b{background:#262421;color:#f0f0f0}
 #side{margin-top:var(--ph)}
 /* --- счётчик ходов справа от графика --- */
-#cnt{flex:none;min-width:84px;font-size:12px;line-height:15px}
-#cnt div{display:grid;grid-template-columns:1fr 26px 1fr;text-align:center}
+#cnt{
+  flex:0 0 auto;
+  min-width:84px;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  height:110px;            /* стартовая; JS перезапишет под #gr */
+  font-size:12px;
+}
+#cnt div{
+  display:grid;
+  grid-template-columns:1fr 26px 1fr;
+  text-align:center;
+  flex:1 1 0;              /* ← вот это заставляет строки делиться высотой */
+  align-items:center;
+  min-height:0;
+}
 #cnt b{font-weight:700}
 #cnt span{color:#ccc}
 /* --- экспорт; настройки «игра с ботом» и «экспорт» прячут кнопки --- */
