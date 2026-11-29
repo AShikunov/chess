@@ -2,18 +2,18 @@
 
 // ======== engine — Stockfish в воркере: очередь запросов, остановка поиска ========
 // ---- движок ----
-let sf, ready;
+let sf, ready; const THR=self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1;
 ready=new Promise((res,rej)=>{
   try{ sf=new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
   sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
   const t=setTimeout(()=>rej(new Error('Движок не отвечает (20 с)')),20000);
   const h=e=>{const l=String(e.data).trim();
-    if(l==='uciok')sf.postMessage('isready');
+    if(l==='uciok'){sf.postMessage('setoption name Threads value '+THR);sf.postMessage('setoption name Hash value 64');sf.postMessage('isready');}
     if(l==='readyok'){clearTimeout(t);sf.removeEventListener('message',h);res();}};
   sf.addEventListener('message',h);
   sf.postMessage('uci');
 });
-ready.then(()=>st('Движок готов'),e=>st(e.message));
+ready.then(()=>st('Движок готов, потоков: '+THR+(self.crossOriginIsolated?'':' (single)')),e=>st(e.message));
 // ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
 const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
 let OPN=null;
