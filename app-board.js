@@ -43,8 +43,8 @@ function draw(i){
   }
   $('board').innerHTML=h;
   drawArrows(i,mz);
-  updateBar(i); drawGraph();
-  let cap=i?`${Math.ceil(i/2)}${i%2?'.':'...'} ${m.san} — ${lb.n}`:'Начальная позиция';
+  updateBar(i); drawGraph(); drawHdr();
+  let cap=i?`${Math.ceil((i+P0)/2)}${pw(i)?'.':'...'} ${m.san} — ${lb.n}`:'Начальная позиция';
   if(lb&&lb.bad&&best[i-1]){
     const e=explain(i);
     if(e)cap+='. Лучше было '+e;
@@ -98,7 +98,7 @@ function drawArrows(i,mz){
   if(mode==='next'&&best[i])s=arrow(best[i],'#2f7de1');
   if(mode==='better'&&i>0){
     const m=mv[i-1],l=lab[i-1],b=best[i-1];
-    if(l&&l!==L.best&&l!==L.br&&b&&b!==m.from+m.to+(m.promotion||''))s=arrow(b,'#2e9e5b');
+    if(l&&l!==L.best&&l!==L.br&&!l.book&&b&&b!==m.from+m.to+(m.promotion||''))s=arrow(b,'#2e9e5b');
   }
   $('ov').innerHTML=zoneSvg(mz)+`<g opacity=".85">${s}</g>`;
 }
@@ -250,7 +250,8 @@ function barLabels(){
   const H=$('bar').clientHeight, L=BUB.act?BUB.L:barH; if(L===null||!H)return;
   const lw=$('evW'), lb=$('evB'), t=$('advT'), rw=H*L/100, rb=H-rw, T=barH;   // T — итоговая оценка: число у выигрывающей стороны, при 40–60% у обеих
   const nh=(parseFloat(getComputedStyle(lw).fontSize)||0)+6, okW=T>=40&&rw>=nh, okB=T<=60&&rb>=nh;
-  if(okW)lw.textContent=Math.round(L); if(okB)lb.textContent=Math.round(100-L);   // у гаснущего числа текст не трогаем
+  const nn=v=>{v=Math.round(v);return v>=100?'00':String(v)};   // 100 пишем как «00», чтобы цифры занимали всю ширину шкалы
+  if(okW)lw.textContent=nn(L); if(okB)lb.textContent=nn(100-L);   // у гаснущего числа текст не трогаем
   lw.classList.toggle('show',okW); lb.classList.toggle('show',okB);
   const wBig=L>=50, R=wBig?rw:rb, th=t.offsetHeight+8, num=(wBig?okW:okB)?nh:0;   // комментарий — по центру большей стороны, не задевая её число
   t.style.transition=BUB.act?'opacity .15s':'';
@@ -305,10 +306,9 @@ const BUB={drops:[],push:[],raf:0,last:0,w:0,h:0,iw:1,ih:1,dpr:1,sc:1,cv:$('bubc
   L:null,T:null,v:0,act:false,age:0,fs:false};
 BUB.cx=BUB.cv.getContext('2d');
 const BUB_TAU=.45, BUB_CAP=7, BUB_LA=.38, BUB_LS=2.5;   // время толчка, дальность притяжения (px), «поле» линии
-const BUB_COL={ // b — заливка, r — обод: [r,g,b,alpha]; чёрная сторона светлая, белая — серо-синяя
-  w:{b:[236,236,230,.42],r:[255,255,255,.95]},
-  b:{b:[70,84,110,.34],r:[50,62,88,.85]}};
-
+const BUB_COL={ // b — заливка, r — обод: [r,g,b,alpha]; белая сторона светлая, значит её капли серо-синие; чёрная тёмная — капли светлые
+  w:{b:[70,84,110,.34],r:[50,62,88,.85]},
+  b:{b:[236,236,230,.42],r:[255,255,255,.95]}};
 function bubbleResize(){
   const bar=$('bar'); BUB.dpr=window.devicePixelRatio||1;
   BUB.w=bar.clientWidth; BUB.h=bar.clientHeight;

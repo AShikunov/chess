@@ -14,10 +14,53 @@ ready=new Promise((res,rej)=>{
   sf.postMessage('uci');
 });
 ready.then(()=>st('Движок готов'),e=>st(e.message));
+// ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
+const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
+let OPN=null;
+const bookOf=fen=>OPN&&OPN.get(posKey(fen));
+const openingsReady=(async()=>{
+  try{
+    if(typeof Chess==='undefined')return;
+    const rows=[], M=new Map();
+    for(const f of 'abcde'){ const r=await fetch('openings/'+f+'.tsv'); if(!r.ok)return; rows.push(...(await r.text()).split('\n').slice(1)); }
+    for(let i=0;i<rows.length;i++){
+      const [eco,name,pgn]=rows[i].trim().split('\t'); if(!pgn)continue;
+      const g=new Chess(); let ok=true;
+      for(const s of pgn.split(/\s+/))if(!/^\d+\.+$/.test(s)&&!g.move(s,{sloppy:true})){ok=false;break}
+      const k=posKey(g.fen()); if(ok&&!M.has(k))M.set(k,{eco,name});
+      if(i%150===0)await new Promise(res=>setTimeout(res));   // не вешаем страницу
+    }
+    OPN=M;
+  }catch(e){}
+})();
 
+// ======== tablebase — эндшпиль до 7 фигур через lichess API (сами таблицы весят сотни ГБ) ========
+const TB=new Map(); let tbOff=0;
+async function tbProbe(fen){
+  const p=fen.split(' ');
+  if(p[2]!=='-'||p[0].replace(/[^a-z]/gi,'').length>7||Date.now()<tbOff)return null;   // с правами рокировки и с >7 фигурами таблиц нет
+  const k=p.slice(0,4).join(' '); if(TB.has(k))return TB.get(k);
+  try{
+    const ac=new AbortController(), t=setTimeout(()=>ac.abort(),4000);
+    const r=await fetch('https://tablebase.lichess.ovh/standard?fen='+encodeURIComponent(fen),{signal:ac.signal}); clearTimeout(t);
+    if(!r.ok)throw new Error(r.status);
+    const j=await r.json(), c=j.category, m=j.moves&&j.moves[0]; let res=null;
+    if(c!=='unknown'){   // оценка со стороны, которая ходит; cursed-win / blessed-loss / draw — ничья
+      const cp=(c==='win'||c==='maybe-win')?3000:(c==='loss'||c==='maybe-loss')?-3000:0;
+      res={cp,best:m?m.uci:'',pv:m?[m.uci]:[]};
+    }
+    TB.set(k,res); return res;
+  }catch(e){ tbOff=Date.now()+60000; return null; }   // нет сети / лимит — минуту обходимся движком
+}
+async function evalFen(fen,depth,tok){
+  if(tok&&tok.cancel)return{cp:0,best:'',pv:[],cancelled:true};
+  const t=await tbProbe(fen);
+  if(t)return{...t,cancelled:!!(tok&&tok.cancel)};
+  return evalEng(fen,depth,tok);
+}
 // Запросы к движку идут строго по очереди. tok.cancel=true (через cancelTok) обрывает поиск командой stop.
 let running=null, engQ=Promise.resolve();
-function evalFen(fen,depth,tok){
+function evalEng(fen,depth,tok){
   const p=engQ.then(()=>{
     if(tok&&tok.cancel)return{cp:0,best:'',pv:[],cancelled:true};
     return new Promise(res=>{
@@ -62,7 +105,8 @@ function isSac(g,m){
   return g.moves({verbose:true}).some(x=>x.to===m.to&&x.captured&&V[x.piece]<pv);
 }
 // ======== analysis — разметка партии: метки ходов, анализ, перепроверка жертв (бриллианты) ========
-function label(loss,brill){
+function label(loss,brill,fen){
+  const bk=fen&&bookOf(fen); if(bk)return{s:'📖',c:'#a88865',n:bk.name,book:1};   // ход приводит в позицию из дебютной книги
   if(brill)return L.br; if(loss<.02)return L.best; if(loss<.1)return L.ok;
   if(loss<.2)return L.inac; if(loss<.3)return L.mis; return L.blun;
 }
@@ -84,7 +128,13 @@ async function analyze(){
 async function run(tok){
   try{
     if(typeof Chess==='undefined')throw new Error('chess.js не загрузился (нет интернета или блокировка CDN)');
-    st('Жду движок…'); await ready; if(tok.cancel)return;
+    st('Жду движок…'); await ready; await openingsReady; if(tok.cancel)return;
+    const raw=$('pgn').value.trim().replace(/\s+/g,' ');   // вместо PGN можно вставить FEN: позиция станет стартом
+    if(/^[rnbqkpRNBQKP1-8\/]+ [wb] \S+ \S+( \d+ \d+)?$/.test(raw)){
+      const f=raw.split(' ').length<6?raw+' 0 1':raw;
+      if(!new Chess().validate_fen(f).valid)throw new Error('FEN не читается');
+      newTree(f); syncLine(root); draw(0); await evalNode(root); if(tok.cancel)return; draw(0); st('Готово'); return;
+    }
     const txt=$('pgn').value.replace(/\r/g,'')
       .replace(/\{[^}]*\}/g,' ').replace(/\[[^\]]*\]/g,' ')
       .replace(/\([^()]*\)/g,' ').replace(/\$\d+/g,'')
@@ -94,7 +144,7 @@ async function run(tok){
     const hist=c.history({verbose:true});
     if(!hist.length)throw new Error('В PGN нет ходов');
     const g=new Chess(); newTree(g.fen());           // новое дерево: ветки прошлой партии исчезают вместе с ней
-    const chain=[root]; for(const m of hist){g.move(m); chain.push(mkNode(chain[chain.length-1],m,g.fen()));}
+    HD=parseHead($('pgn').value,hist.length); if(HD.clk)chain.forEach((n,k)=>{if(k)n.clk=HD.clk[k-1]});   // ники и часы из PGN
     syncLine(root); draw(0);
     let prev=await evalFen(root.fen,undefined,tok); if(tok.cancel)return;
     setNode(root,{mate:Math.abs(prev.cp)>=10000,ev:wp(0,prev.cp),best:prev.best}); draw(pos);
@@ -104,7 +154,7 @@ async function run(tok){
       if(tok.cancel)return;
       const before=w(prev.cp), after=-w(r.cp), loss=before-after;
       const brill=depR()<=depQ()&&loss<.02&&after>-.1&&before<.6&&!!sacCandidate(i);   // с перепроверкой «!!» ставит только она
-      setNode(n,{lab:label(loss,brill),mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
+      setNode(n,{lab:label(loss,brill,n.fen),loss:Math.max(0,loss),mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
       renderMoves(); prev=r; st(`${i}/${chain.length-1}`);
     }
     if(depR()>depQ())await recheck(tok,chain); if(tok.cancel)return; st('Готово');
@@ -180,7 +230,7 @@ async function recheck(tok,chain){
 
     console.log(`#${i} ${mv[i-1].san}`, {потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
 
-    setNode(chain[i],{lab:label(loss, brill), best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
+    setNode(chain[i],{lab:label(loss, brill, chain[i].fen), loss:Math.max(0,loss), best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
     setNode(chain[i-1],{mate:Math.abs(rb.cp)>=10000, best:rb.best, ev:wp(i-1, rb.cp)});
     renderMoves();
   }

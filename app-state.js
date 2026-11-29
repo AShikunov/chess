@@ -11,8 +11,8 @@ const L={
  ok:{s:'',c:'',n:'Нормальный ход'}, inac:{s:'?!',c:'#f7c631',n:'Неточность',bad:1},
  mis:{s:'?',c:'#e58f2a',n:'Ошибка',bad:1}, blun:{s:'??',c:'#ca3431',n:'Зевок',bad:1}};
 const w=cp=>2/(1+Math.exp(-0.00368208*cp))-1;
-const wp=(i,cp)=>(i%2?-1:1)*w(cp);
-let fens=[],mv=[],ev=[0],best=[],lab=[],pvs=[],lineNodes=[],pos=0,flip=false;
+const wp=(i,cp)=>((i+P0)%2?-1:1)*w(cp), pw=i=>(i+P0)%2===1;   // pw — ход номер i сделали белые; P0=1, если с позиции (FEN) ходят чёрные
+let P0=0,HD=null,fens=[],mv=[],ev=[0],best=[],lab=[],pvs=[],lineNodes=[],pos=0,flip=false;
 let root=null,cur=null,nid=0,colN=0,zTop=0;
 let sel=null,selPos=-1,busy=false,job=null,epoch=0,botSide=null;
 const PAL=['#e5534b','#3fa7e0','#b072e8','#e0a030','#2bb39a','#e0629c','#7cc24a','#e07a3a'];
@@ -34,7 +34,7 @@ function depUI(){
   f.style.left=`calc(8px + (100% - 16px)*${(lo-mn)/(mx-mn)})`; f.style.width=`calc((100% - 16px)*${(hi-lo)/(mx-mn)})`;
 }
 $('dep').oninput=$('dep2').oninput=depUI; depUI();
-document.querySelectorAll('input[name=ar],input[name=hg],input[name=mt]').forEach(x=>x.onchange=()=>draw(pos));
+document.querySelectorAll('input[name=ar],input[name=hg],input[name=mt],input[name=ck]').forEach(x=>x.onchange=()=>draw(pos));
 
 // ======== tree — дерево ходов: основная партия и ветки ========
 // ---- дерево ходов ----
@@ -44,7 +44,7 @@ function mkNode(parent,m,fen){
   const n={id:++nid,parent,mv:m,fen,ply:parent?parent.ply+1:0,kids:[],sel:0,dx:0,dy:0};
   if(parent)parent.kids.push(n); return n;
 }
-function newTree(fen0){ botStop(); barH=null; nid=0;colN=0;zTop=0; root=mkNode(null,null,fen0); root.ev=0; sel=null; syncLine(root); renderMoves(); }
+function newTree(fen0){ botStop(); barH=null; P0=fen0.split(' ')[1]==='b'?1:0; HD=null; nid=0;colN=0;zTop=0; root=mkNode(null,null,fen0); root.ev=0; sel=null; syncLine(root); renderMoves(); }
 function syncLine(n){
   const path=[]; for(let x=n;x;x=x.parent)path.unshift(x);
   for(let x=n;x.kids.length;){x=x.kids[x.sel<x.kids.length?x.sel:0];path.push(x)}
@@ -72,7 +72,7 @@ function mixc(hex,a){const n=parseInt(hex.slice(1),16),c=[n>>16,(n>>8)&255,n&255
 function chipEl(n,first){
   const e=document.createElement('span'); e.id='n'+n.id; e.className='ch'+(n===cur?' on':'');
   if(n.parent){const i=n.ply,l=n.lab;
-    e.innerHTML=(i%2?Math.ceil(i/2)+'. ':(first?i/2+'… ':''))+n.mv.san+(l.s?` <b style="color:${l.c}">${l.s}</b>`:'');
+    e.innerHTML=(pw(i)?Math.ceil((i+P0)/2)+'. ':(first?(i+P0)/2+'… ':''))+n.mv.san+(l.s?` <b style="color:${l.c}">${l.s}</b>`:'');
   }else e.textContent='Старт';
   e.onclick=()=>{ if(n.ev!==undefined)goNode(n) };
   const vs=n.kids.slice(1).filter(k=>k.col&&k.lab);
@@ -221,7 +221,7 @@ function renderMoves(){
   const pre=root.kids.length>1?{n:root,el:chipEl(root,false)}:null;
   const recs=mount(box,main,[root].concat(main),false,pre);
   layout(recs,box.clientWidth||300);
-  side.scrollTop=sc; drawGraph();
+  side.scrollTop=sc; drawGraph(); drawCounts(); drawHdr();
 }
 let rsT; addEventListener('resize',()=>{clearTimeout(rsT);rsT=setTimeout(renderMoves,120)});
 new ResizeObserver(()=>{clearTimeout(rsT);rsT=setTimeout(renderMoves,120)}).observe($('side'));
@@ -289,7 +289,7 @@ function drawGraph(){
       if(seen.has(n))return; seen.add(n);
       const x=X(n), y=Y(n); gPts.push({x,y,n});
       const lb=n.lab, key=lb&&['!!','?','??'].includes(lb.s);   // ключевые ходы: бриллиант, ошибка, зевок
-      if(key)h+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${lb.c}" stroke="#222" stroke-width="1.5"><title>${n.ply%2?Math.ceil(n.ply/2)+'.':Math.ceil(n.ply/2)+'...'} ${n.mv?n.mv.san:''} ${lb.s} ${lb.n}</title></circle>`;
+      if(key)h+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${lb.c}" stroke="#222" stroke-width="1.5"><title>${Math.ceil((n.ply+P0)/2)+(pw(n.ply)?'.':'...')} ${n.mv?n.mv.san:''} ${lb.s} ${lb.n}</title></circle>`;
     });
   });
   if(cur&&cur.ev!==undefined)h+=`<circle cx="${X(cur).toFixed(1)}" cy="${Y(cur).toFixed(1)}" r="8" fill="none" stroke="#fff" stroke-width="2"/>`;

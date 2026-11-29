@@ -31,7 +31,7 @@ async function botTurn(){
       await ready;
       if(plan.uci){sf.postMessage('setoption name UCI_LimitStrength value true'); sf.postMessage('setoption name UCI_Elo value '+plan.uci)}
       else sf.postMessage('setoption name Skill Level value '+plan.skill);
-      r=await evalFen(n.fen,plan.depth);
+      r=await evalEng(n.fen,plan.depth);   // бот играет движком, без таблиц: иначе слабый бот в эндшпиле играл бы идеально
     }catch(e){st(e.message);return}
     finally{ if(sf){sf.postMessage('setoption name UCI_LimitStrength value false'); sf.postMessage('setoption name Skill Level value 20')} busy=false }   // анализ после бота снова на полной силе
     if(g0!==epoch||!botSide||cur!==n)return;   // за время поиска сменили партию, режим или позицию — не ходим
@@ -86,9 +86,9 @@ async function playMove(from,to,promo='q'){
     if(n.best===undefined)await evalNode(n);
     await evalNode(node);
     if(g0!==epoch)return;                                  // за это время открыли другую партию
-    const s=node.ply%2?1:-1, before=s*n.ev, after=s*node.ev, loss=before-after;
+    const s=pw(node.ply)?1:-1, before=s*n.ev, after=s*node.ev, loss=before-after;
     const brill=loss<.02&&sac&&after>-.1&&before<.6;
-    setNode(node,{lab:label(loss,brill)});
+    setNode(node,{lab:label(loss,brill,node.fen)});
     renderMoves(); draw(pos);
     if(cur===node&&(node.lab===L.br||node.lab===L.blun))sound(node.ply);
     st('');
@@ -130,7 +130,75 @@ $('load').onclick=async()=>{
   }catch(e){$('ls').textContent=e.message}
   finally{$('load').disabled=false; $('lx').hidden=false}
 };
+// ======== header — ники, взятые фигуры, точность, часы; счётчик ходов ========
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function parseHead(t,n){   // заголовки [White "…"], TimeControl и пометки {[%clk 0:02:59.9]} — по одной на ход
+  const H={}, clk=[];
+  t.replace(/\[(\w+)\s+"([^"]*)"\]/g,(m,k,v)=>{H[k]=v});
+  t.replace(/\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]/g,(m,h,mi,s)=>{clk.push(+h*3600+ +mi*60+ +s)});
+  const tc=(H.TimeControl||'').match(/^(\d+)(?:\+(\d+))?$/);   // «180+2»; «1/86400» (по переписке) не подходит — тогда базы нет
+  return {w:H.White||'Белые',b:H.Black||'Чёрные',we:H.WhiteElo,be:H.BlackElo,res:H.Result||'*',
+    base:tc?+tc[1]:null,inc:tc&&tc[2]?+tc[2]:0,clk:clk.length&&clk.length>=n?clk.slice(0,n):null};
+}
+function fmtT(t){ if(t==null)return '—'; t=Math.max(0,t); const h=Math.floor(t/3600), m=Math.floor(t/60)%60, s=t%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+(t<20&&!h?s.toFixed(1).padStart(4,'0'):String(Math.floor(s)).padStart(2,'0')); }
+function capOf(){ const a={w:[],b:[]}; for(let x=cur;x&&x.parent;x=x.parent)if(x.mv.captured)a[pw(x.ply)?'w':'b'].push(x.mv.captured); return a; }
+function accOf(c){   // точность: 103.1668·e^(−0.04354·средняя потеря в п.п. вероятности победы) − 3.1669 (по основной линии)
+  let s=0,n=0;
+  for(let x=root.kids[0];x;x=x.kids[0]){ if(x.loss===undefined||(pw(x.ply)?'w':'b')!==c)continue; s+=x.loss; n++; }
+  return n?Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*(s/n*50))-3.1669)):null;   // loss в нашей шкале −1…1, ×50 = п.п.
+}
+function clockOf(c){
+  const path=[]; for(let x=cur;x&&x.parent;x=x.parent)path.unshift(x);
+  let k=0,last=null; for(const x of path)if((pw(x.ply)?'w':'b')===c&&x.clk!==undefined){k++;last=x}
+  const left=last?last.clk:HD.base; if(left==null)return null;
+  return {left,used:HD.base==null?null:HD.base+k*HD.inc-left};   // потрачено = база + прибавки − осталось
+}
+function hdrHtml(c){
+  const nm=HD?(c==='w'?HD.w:HD.b):(c==='w'?'Белые':'Чёрные'), el=HD?(c==='w'?HD.we:HD.be):'';
+  const cp=capOf()[c].sort((a,b)=>VAL[b]-VAL[a]), d=cur?matOf(new Chess(cur.fen).board(),c):0, a=root?accOf(c):null;
+  let ck=''; if(HD&&HD.clk){ const q=clockOf(c), u=document.querySelector('input[name=ck]:checked').value==='used';
+    ck=`<span class="ck ${c}">${fmtT(q&&(u?q.used:q.left))}</span>`; }
+  return `<div class=pi><span class="nk ${c}">${esc(nm)}${el?`<i>${esc(el)}</i>`:''}</span><div class=cp>`
+    +(cp.length?`<span class="g ${c==='w'?'cb':'cw'}">${cp.map(t=>G[t]+'\uFE0E').join('')}</span>`:'')+(d>0?`<b>+${d}</b>`:'')
+    +`</div></div><div class=pr>${a==null?'':`<span class=ac title="Точность">${a.toFixed(1)}%</span>`}${ck}</div>`;
+}
+function drawHdr(){ $('pT').innerHTML=hdrHtml(flip?'w':'b'); $('pB').innerHTML=hdrHtml(flip?'b':'w'); }
+const CNT=[['!!','Бриллиантовые','#26c2a3'],['★','Лучшие','#81b64c'],['📖','Дебют','#a88865'],['','Хорошие','#9a9894'],['?!','Неточности','#f7c631'],['?','Ошибки','#e58f2a'],['??','Зевки','#ca3431']];
+function drawCounts(){   // сколько ходов каждого вида у белых (слева) и у чёрных (справа), основная линия
+  const el=$('cnt'); if(!el||!root)return;
+  const c={w:{},b:{}};
+  for(let x=root.kids[0];x;x=x.kids[0]){ if(!x.lab||x.lab.tmp)continue; const s=c[pw(x.ply)?'w':'b']; s[x.lab.s]=(s[x.lab.s]||0)+1; }
+  el.innerHTML=CNT.map(([k,t,col])=>`<div title="${t}"><span>${c.w[k]||0}</span><b style="color:${col}">${k||'·'}</b><span>${c.b[k]||0}</span></div>`).join('');
+}
 
+// ======== export — PGN (если есть ветки — выбор линии по цвету плашки) и FEN ========
+function dl(name,txt){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
+function lineFrom(n){ const p=[]; for(let x=n;x;x=x.parent)p.unshift(x); for(let x=n;x.kids.length;){x=x.kids[0];p.push(x)} return p.slice(1); }   // от корня через n и дальше по основному продолжению
+function pgnOf(nodes,res){
+  const h=HD||{}, d=new Date().toISOString().slice(0,10).replace(/-/g,'.');
+  let s=`[Event "Разбор"]\n[Site "?"]\n[Date "${d}"]\n[White "${h.w||'?'}"]\n[Black "${h.b||'?'}"]\n[Result "${res}"]\n`+(P0||root.fen!==new Chess().fen()?`[SetUp "1"]\n[FEN "${root.fen}"]\n`:'')+'\n';
+  nodes.forEach((n,i)=>{ if(pw(n.ply))s+=Math.ceil((n.ply+P0)/2)+'. '; else if(!i)s+=Math.ceil((n.ply+P0)/2)+'... '; s+=n.mv.san+' '; });
+  return s+res+'\n';
+}
+function exReset(){ $('ex').style.display=''; $('exc').style.display='none'; $('exv').replaceChildren(); $('exg').style.display=$('exf').style.display=''; }
+$('ex').onclick=()=>{ $('ex').style.display='none'; $('exc').style.display='inline-flex'; };
+$('exx').onclick=exReset;
+$('exf').onclick=()=>{ dl('position.fen',cur.fen+'\n'); exReset(); };
+$('exg').onclick=()=>{
+  const main=root.kids[0]; if(!main){exReset();return}
+  const bs=[]; (function walk(n){ n.kids.forEach((k,j)=>{ if(j&&k.col&&k.lab&&!k.lab.tmp)bs.push(k); walk(k); }); })(root);
+  if(!bs.length){ dl('game.pgn',pgnOf(lineFrom(main),(HD&&HD.res)||'*')); exReset(); return; }
+  $('exg').style.display=$('exf').style.display='none';   // ветки есть — выбираем линию: основная или цветная
+  const mk=(txt,col,nodes,res)=>{ const b=document.createElement('button'); b.textContent=txt; b.style.background=col; b.onclick=()=>{ dl('game.pgn',pgnOf(nodes,res)); exReset(); }; $('exv').appendChild(b); };
+  mk('Партия','#6b6a67',lineFrom(main),(HD&&HD.res)||'*'); bs.forEach(k=>mk(k.mv.san,k.col,lineFrom(k),'*'));
+};
+// настройки «игра с ботом» и «экспорт»: прячут свои кнопки
+for(const [id,cls] of [['optBot','nobot'],['optExp','noexp']]){
+  try{ $(id).checked=localStorage.getItem(id)!=='0' }catch(e){}
+  const ap=()=>document.body.classList.toggle(cls,!$(id).checked); ap();
+  $(id).onchange=()=>{ try{localStorage.setItem(id,$(id).checked?'1':'0')}catch(e){} ap(); if(id==='optBot')botStop(); else exReset(); };
+}
 // ======== main — старт страницы ========
 $('pgn').oninput=()=>{flip=false};
 
