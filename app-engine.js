@@ -144,7 +144,10 @@ async function run(tok){
     const hist=c.history({verbose:true});
     if(!hist.length)throw new Error('В PGN нет ходов');
     const g=new Chess(); newTree(g.fen());           // новое дерево: ветки прошлой партии исчезают вместе с ней
-    HD=parseHead($('pgn').value,hist.length); if(HD.clk)chain.forEach((n,k)=>{if(k)n.clk=HD.clk[k-1]});   // ники и часы из PGN
+    const chain=[root];                              // строим узлы: root → ходы партии
+    for(const m of hist){ g.move(m); chain.push(mkNode(chain[chain.length-1],m,g.fen())); }
+    HD=parseHead($('pgn').value,hist.length);        // ники и часы из PGN
+    if(HD.clk) chain.forEach((n,k)=>{ if(k) n.clk=HD.clk[k-1]; });
     syncLine(root); draw(0);
     let prev=await evalFen(root.fen,undefined,tok); if(tok.cancel)return;
     setNode(root,{mate:Math.abs(prev.cp)>=10000,ev:wp(0,prev.cp),best:prev.best}); draw(pos);
