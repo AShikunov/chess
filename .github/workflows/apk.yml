@@ -13,22 +13,111 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
 
-      - name: Собрать www (страница + chess.js + Stockfish 19 lite + coi-serviceworker)
+      - name: Собрать www (страница + chess.js + WASM-движок как запасной)
         run: |
           mkdir www
           cp index.html style.css app-*.js www/
           curl -fL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js -o www/chess.min.js
           sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js#chess.min.js#' www/index.html
           B=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
-          curl -fL $B/stockfish-19-lite.js          -o www/stockfish-19-lite.js
-          curl -fL $B/stockfish-19-lite.wasm        -o www/stockfish-19-lite.wasm
           curl -fL $B/stockfish-19-lite-single.js   -o www/stockfish-19-lite-single.js
           curl -fL $B/stockfish-19-lite-single.wasm -o www/stockfish-19-lite-single.wasm
-          curl -fL https://cdn.jsdelivr.net/npm/coi-serviceworker/coi-serviceworker.min.js -o www/coi-serviceworker.js
           ls -lh www
 
       - run: npm install
       - run: npx cap add android
+
+      - name: Нативный Stockfish (бинарник + Java)
+        run: |
+          curl -fL https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-android-armv8.tar -o sf.tar
+          mkdir sfx && tar -xf sf.tar -C sfx
+          EXE=$(find sfx -type f -name 'stockfish-android-armv8' | head -n1)
+          test -n "$EXE" || { echo "Бинарник не найден:"; find sfx | head -50; exit 1; }
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp "$EXE" android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          ls -l android/app/src/main/jniLibs/arm64-v8a
+          test -f android/app/build.gradle || { echo "нет android/app/build.gradle"; ls android/app; exit 1; }
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              packaging {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+          }
+          EOF
+          cat > android/app/src/main/java/com/berzik/chesslabels/MainActivity.java <<'EOF'
+          package com.berzik.chesslabels;
+
+          import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+          import java.io.BufferedReader;
+          import java.io.IOException;
+          import java.io.InputStreamReader;
+          import java.io.OutputStream;
+          import java.util.concurrent.TimeUnit;
+          import org.json.JSONObject;
+
+          public class MainActivity extends BridgeActivity {
+            private Process proc;
+            private OutputStream out;
+
+            @Override
+            public void onCreate(Bundle b) {
+              super.onCreate(b);
+              final WebView wv = getBridge().getWebView();
+              wv.addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public synchronized boolean start() {
+                  try {
+                    stopProc();
+                    String exe = getApplicationInfo().nativeLibraryDir + "/libstockfish.so";
+                    ProcessBuilder pb = new ProcessBuilder(exe);
+                    pb.redirectErrorStream(true);
+                    final Process p = pb.start();
+                    if (p.waitFor(300, TimeUnit.MILLISECONDS)) return false;
+                    proc = p;
+                    out = p.getOutputStream();
+                    new Thread(() -> {
+                      try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                        String l;
+                        while ((l = r.readLine()) != null) {
+                          final String js = "window.sfOnLine&&window.sfOnLine(" + JSONObject.quote(l) + ")";
+                          wv.post(() -> wv.evaluateJavascript(js, null));
+                        }
+                      } catch (IOException e) { }
+                    }).start();
+                    return true;
+                  } catch (Exception e) {
+                    return false;
+                  }
+                }
+
+                @JavascriptInterface
+                public synchronized void send(String c) {
+                  try {
+                    if (out != null) { out.write((c + "\n").getBytes("UTF-8")); out.flush(); }
+                  } catch (IOException e) { }
+                }
+              }, "SF");
+            }
+
+            private void stopProc() {
+              if (proc != null) { proc.destroy(); proc = null; }
+            }
+
+            @Override
+            public void onDestroy() {
+              stopProc();
+              super.onDestroy();
+            }
+          }
+          EOF
+
       - run: npx cap sync android
       - name: Собрать APK
         run: cd android && ./gradlew assembleDebug
