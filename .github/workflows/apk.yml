@@ -27,6 +27,8 @@ jobs:
 
       - run: npm install
       - run: npx cap add android
+      - name: Только портрет
+        run: sed -i '0,/<activity/s//<activity android:screenOrientation="portrait"/' android/app/src/main/AndroidManifest.xml
 
       - name: Нативный Stockfish (бинарник + Java)
         run: |
