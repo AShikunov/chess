@@ -1,6 +1,6 @@
 name: Build APK
 on:
-  workflow_dispatch:        # кнопка "Run workflow" на вкладке Actions
+  workflow_dispatch:
   push:
     branches: [main]
 jobs:
@@ -13,33 +13,22 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
 
-      - name: Собрать www (страница + локальный chess.js + Stockfish 19 lite)
+      - name: Собрать www (страница + chess.js + Stockfish 19 lite + coi-serviceworker)
         run: |
           mkdir www
           cp index.html style.css app-*.js www/
           curl -fL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js -o www/chess.min.js
           sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js#chess.min.js#' www/index.html
           B=https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1
+          curl -fL $B/stockfish-19-lite.js          -o www/stockfish-19-lite.js
+          curl -fL $B/stockfish-19-lite.wasm        -o www/stockfish-19-lite.wasm
           curl -fL $B/stockfish-19-lite-single.js   -o www/stockfish-19-lite-single.js
           curl -fL $B/stockfish-19-lite-single.wasm -o www/stockfish-19-lite-single.wasm
+          curl -fL https://cdn.jsdelivr.net/npm/coi-serviceworker/coi-serviceworker.min.js -o www/coi-serviceworker.js
           ls -lh www
-      - name: Собрать Stockfish под Android (NDK)
-        run: |
-          git clone --depth 1 --branch sf_18 https://github.com/official-stockfish/Stockfish.git
-          cd Stockfish/src
-          export PATH=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH
-          make -j$(nproc) net
-          make -j$(nproc) build ARCH=armv8 COMP=ndk
-          mkdir -p ../../sf-build && cp stockfish ../../sf-build/
+
       - run: npm install
       - run: npx cap add android
-      - name: Подключить нативный Stockfish
-        run: |
-          D=android/app/src/main
-          mkdir -p $D/jniLibs/arm64-v8a $D/java/com/berzik/chesslabels
-          cp sf-build/stockfish $D/jniLibs/arm64-v8a/libstockfish.so
-          cp native/*.java $D/java/com/berzik/chesslabels/
-          sed -i '0,/^android {/s//android {\n    packaging { jniLibs { useLegacyPackaging = true } }/' android/app/build.gradle
       - run: npx cap sync android
       - name: Собрать APK
         run: cd android && ./gradlew assembleDebug
