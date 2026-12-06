@@ -12,13 +12,13 @@ const L={
  br:{s:'!!',c:'#26c2a3',n:'Бриллиантовый'}, best:{s:'★',c:'#81b64c',n:'Лучший ход'},
  ok:{s:'',c:'',n:'Нормальный ход'}, inac:{s:'?!',c:'#f7c631',n:'Неточность',bad:1},
  mis:{s:'?',c:'#e58f2a',n:'Ошибка',bad:1}, blun:{s:'??',c:'#ca3431',n:'Зевок',bad:1},
- exc:{s:'✓',c:'#96bc4b',n:'Отличный ход'}, great:{s:'!',c:'#5c8bb0',n:'Сильный ход'}, miss:{s:'✗',c:'#e0629c',n:'Упущенный шанс',bad:1}};const w=cp=>2/(1+Math.exp(-0.00368208*cp))-1;
+ forced:{s:'⇨',c:'#9a9a9a',n:'Форсированный ход'},exc:{s:'✓',c:'#96bc4b',n:'Отличный ход'}, great:{s:'!',c:'#5c8bb0',n:'Сильный ход'}, miss:{s:'✗',c:'#e0629c',n:'Упущенный шанс',bad:1}};const w=cp=>2/(1+Math.exp(-0.00368208*cp))-1;
 const epOf=cp=>{ if(Math.abs(cp)>=10000){ const N=Math.abs(cp)>=50000?100000-Math.abs(cp):0; return cp>0?1-0.0001*N:0 } return 1/(1+Math.exp(-0.00368208*cp)) };   // Expected Points 0…1 для ходящего; мат: +M → 1−0.0001·N, −M → 0
 const uci=m=>m.from+m.to+(m.promotion||'');
 const wp=(i,cp)=>((i+P0)%2?-1:1)*w(cp), pw=i=>(i+P0)%2===1;   // pw — ход номер i сделали белые; P0=1, если с позиции (FEN) ходят чёрные
 let P0=0,HD=null,fens=[],mv=[],ev=[0],best=[],lab=[],pvs=[],lineNodes=[],pos=0,flip=false;
 let root=null,cur=null,nid=0,colN=0,zTop=0;
-let sel=null,selPos=-1,busy=false,job=null,epoch=0,botSide=null;
+let sel=null,selPos=-1,busy=false,job=null,epoch=0,botSide=null,BLD=null;
 const PAL=['#e5534b','#3fa7e0','#b072e8','#e0a030','#2bb39a','#e0629c','#7cc24a','#e07a3a'];
 const NS='http://www.w3.org/2000/svg', RH=30, M=2, PAD=4; // RH — высота строки списка, M — поле чипа, PAD — запас плашки справа
 const VAL={p:1,n:3,b:3,r:5,q:9,k:100};
@@ -308,7 +308,7 @@ function drawGraph(){
     });
   });
   if(cur&&cur.ev!==undefined)h+=`<circle cx="${X(cur).toFixed(1)}" cy="${Y(cur).toFixed(1)}" r="8" fill="none" stroke="#fff" stroke-width="2"/>`;
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.innerHTML=h;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.innerHTML=h; if(window.ballMark)ballMark();
 }
 $('gsv').onclick=e=>{
   const r=$('gsv').getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top;

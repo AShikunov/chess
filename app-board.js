@@ -76,6 +76,7 @@ function buildBoard(){   // 64 клетки создаём один раз; тё
   $('board').appendChild(fr); $('gH').appendChild(fh); $('gM').appendChild(fm); $('gD').innerHTML=gd;
 }
 function draw(i){
+  if(BLD)return;
   pos=i; cur=lineNodes[i]||cur; const c=new Chess(fens[i]), bd=c.board(), m=i?mv[i-1]:null, lb=i?lab[i-1]:null;
   const hm=document.querySelector('input[name=hg]:checked').value, me=flip?'b':'w', hs={}, mz=mateZone(bd,me,fens[i]);
   if(hm!=='off'){ if(hm!=='opp')for(const s in threat(bd,me))hs[s]=' hg'; if(hm!=='my')for(const s in threat(bd,me==='w'?'b':'w'))hs[s]=' ho'; }
@@ -192,7 +193,7 @@ function pickPromo(from,to,c){
   });
 }
 $('board').onclick=e=>{
-  if(busy||job)return;
+  if(BLD||busy||job)return;
   const r=$('board').getBoundingClientRect();
   const col=Math.min(7,Math.max(0,Math.floor((e.clientX-r.left)/r.width*8)));
   const row=Math.min(7,Math.max(0,Math.floor((e.clientY-r.top)/r.height*8)));

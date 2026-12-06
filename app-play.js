@@ -3,7 +3,7 @@
 // ======== bot — «Доиграть с ИИ»: бот выбранного цвета ========
 // ---- «Доиграть с ИИ»: бот играет выбранным цветом из текущей позиции, его ходы могут создавать ветки ----
 const BOT_DEPTH=12;   // глубина поиска бота
-function botMark(){ for(const [id,s] of [['pbw','w'],['pbb','b']]){ const b=$(id); b.style.position='relative'; b.style.zIndex=botSide===s?'2':'1'; b.style.outline=botSide===s?'2px solid #d97757':''; } }
+function botMark(){ $('pbw').classList.toggle('on',botSide==='w'); $('pbb').classList.toggle('on',botSide==='b'); }
 function botStop(){ botSide=null; $('pc').style.display='none'; $('pa').style.display=''; botMark(); }
 function botPick(s){
   if(botSide===s){botStop();return}   // нажали выбранную часть ещё раз — выключить
@@ -40,6 +40,7 @@ async function botTurn(){
   await playMove(b.slice(0,2),b.slice(2,4));
 }
 $('pa').onclick=()=>{ $('pa').style.display='none'; $('pc').style.display='inline-flex'; renderMoves() };
+$('pel').oninput=()=>{ $('pev').textContent=$('pel').value };
 $('pbw').onclick=()=>botPick('w'); $('pbb').onclick=()=>botPick('b'); $('px').onclick=botStop;
 
 // ======== play — навигация, клавиши, ходы на доске (ветки) ========
@@ -205,17 +206,153 @@ $('rib').onscroll=()=>{   // ход, оказавшийся по центру, �
   ribUser=true; try{ ribGo(+b.dataset.p) } finally{ ribUser=false }
 };
 function drawHdr(){
+  if(BLD)return;
   const b=$('bar').getBoundingClientRect(), k=$('bcol').getBoundingClientRect();   // ники уезжают влево над шкалу, если она в одном ряду с доской
   $('bcol').style.setProperty('--bw',(b.top<k.bottom&&b.bottom>k.top&&b.left<k.left?k.left-b.left:0)+'px');
   $('pT').innerHTML=hdrHtml(flip?'w':'b'); $('pB').innerHTML=hdrHtml(flip?'b':'w'); drawRib();
 }
-const CNT=[['!!','Бриллиантовые','#26c2a3'],['!','Сильные','#5c8bb0'],['★','Лучшие','#81b64c'],['✓','Отличные','#96bc4b'],['📖','Дебют','#a88865'],['','Хорошие','#9a9894'],['?!','Неточности','#f7c631'],['?','Ошибки','#e58f2a'],['✗','Упущенные','#e0629c'],['??','Зевки','#ca3431']];function drawCounts(){   // сколько ходов каждого вида у белых (слева) и у чёрных (справа), основная линия
-  const el=$('cnt'); if(!el||!root)return;
-  const c={w:{},b:{}};
-  for(let x=root.kids[0];x;x=x.kids[0]){ if(!x.lab||x.lab.tmp)continue; const s=c[pw(x.ply)?'w':'b']; s[x.lab.s]=(s[x.lab.s]||0)+1; }
-  el.innerHTML=CNT.map(([k,t,col])=>`<div title="${t}"><span>${c.w[k]||0}</span><b style="color:${col}">${k||'·'}</b><span>${c.b[k]||0}</span></div>`).join('');
+// ======== balls — шарики ходов вместо табло: площадь = потеря (с авто-коэффициентом k), матовые, проминаются и сохраняют вмятины ========
+const BAL={cv:$('cnt').appendChild(document.createElement('canvas')),W:0,H:0,dpr:1,list:[],map:new Map(),raf:0,t:0,run:0,ph:false,sig:'',hov:null,curN:null};
+BAL.cx=BAL.cv.getContext('2d');
+const BAL_CLICK=5, BAL_RMAX=.15, BK=16, BP=new Float32Array(BK*2);   // BAL_CLICK — шарики мельче не кликаются; BAL_RMAX — радиус самого крупного шарика партии, доля высоты поля; BK — точек контура
+const balRGB=h=>{ h=/^#[0-9a-f]{6}$/i.test(h||'')?h:'#9a9894'; return [0,2,4].map(i=>Math.round(parseInt(h.slice(1+i,3+i),16)*.9+14)) };   // чуть приглушаем: матовость
+const balC=(c,a)=>`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const balLvl=()=>{ const c=document.body.classList; return c.contains('fx-off')?0:c.contains('fx-light')?1:2 };   // 2 — физика и вмятины, 1 — плавный сдвиг, 0 — плоско
+function balLoss(n){   // потеря хода в ожидаемых очках 0…1, как в playMove
+  const p=n.parent; if(!p||p.ev===undefined||n.ev===undefined)return null;
+  const s=pw(n.ply)?1:-1; return Math.max(0,(s*p.ev+1)/2-(s*n.ev+1)/2);
 }
-
+function balWake(ph){ if(ph){BAL.ph=true; BAL.run=0} if(!BAL.raf)BAL.raf=requestAnimationFrame(balTick) }   // ph — запустить физику, иначе только перерисовать
+function balDent(b,ang,depth){   // вмятина со стороны ang глубиной depth (доля радиуса); остаётся навсегда, пока шарик не поедет
+  depth=Math.min(.4,depth);
+  for(let k=0;k<BK;k++){
+    const d0=((k*6.2832/BK-ang)%6.2832+6.2832)%6.2832, d=d0>3.1416?6.2832-d0:d0;
+    if(d<1.05){ const w=Math.cos(d*1.5), v=depth*w*w; if(v>b.dr[k])b.dr[k]=v; b.tc[k]=1 }
+  }
+}
+function ballSet(){   // шарики = ходы текущей линии; если ничего не изменилось, физика не запускается и положения не трогаются
+  if(!BAL.W||!BAL.H||!lineNodes.length||!root)return;
+  let mx=0; for(let x=root.kids[0];x;x=x.kids[0]){ const l=balLoss(x); if(l!==null&&l>mx)mx=l }   // самая большая потеря в партии
+  const k=1/Math.max(.12,mx);   // k — множитель размера для этой партии: самый крупный шарик всегда одного размера
+  const W=BAL.W, H=BAL.H, mid=H/2, Rmax=H*BAL_RMAX, Rmin=Math.max(3,Rmax*.22), pl=10, iw=Math.max(1,W-18), n1=Math.max(1,lineNodes.length-1), items=[];
+  let bc=null, sig=W+'x'+H+'f'+(flip?1:0)+'n'+n1+'k'+Math.round(k*100);
+  for(let i=1;i<lineNodes.length;i++){
+    const n=lineNodes[i]; if(n.col)bc=n.col;
+    if(!n.lab||n.lab.tmp)continue; const ls=balLoss(n); if(ls===null)continue;
+    items.push({n,ls,i,bc}); sig+='|'+n.id+':'+Math.round(ls*500)+(bc||'');
+  }
+  if(sig===BAL.sig)return; BAL.sig=sig;
+  const keep=new Set();
+  for(const {n,ls,i,bc} of items){
+    keep.add(n.id);
+    const top=pw(n.ply)===!!flip, sd=top?-1:1, tx=pl+(i-.5)/n1*iw;   // сверху те, кто сверху на доске
+    const tr=Math.sqrt(Rmin*Rmin+(Rmax*Rmax-Rmin*Rmin)*Math.min(1.3,ls*k));   // площадь = минимум + доля от k·потери: мелкие не пропадают, крупные не гигантские
+    let b=BAL.map.get(n.id);
+    if(!b){ b={n,x:tx+(Math.random()-.5)*6,y:mid+sd*(tr+2),vx:(Math.random()-.5)*60,vy:sd*(40+Math.random()*80),r:0,al:0,top,jx:Math.random(),jy:Math.random(),dr:new Float32Array(BK),tc:new Uint8Array(BK)}; BAL.map.set(n.id,b); BAL.list.push(b) }   // новый вылетает от линии
+    else if(b.top!==top){ b.top=top; b.y=H-b.y; b.vy=-b.vy }
+    const q=tr*.88, lo=top?q:mid+q+1, hi=top?mid-q-1:H-q, near=top?hi:lo, far=top?lo:hi;
+    b.n=n; b.tx=tx; b.tr=tr; b.ta=1; b.rgb=balRGB(n.lab.c); b.brgb=bc?balRGB(bc):null;
+    b.hx=Math.max(q,Math.min(W-q,tx+(b.jx-.5)*Math.min(28,iw/n1*3+6)));   // «дом» шарика: случайная точка своей зоны, ближе к линии чаще
+    b.hy=near+(far-near)*.65*b.jy*b.jy;
+  }
+  for(const b of BAL.list)if(!keep.has(b.n.id)){ b.ta=0; b.tr=0 }
+  BAL.list.sort((a,b)=>a.tx-b.tx); balWake(true);
+}
+function balStep(dt,lvl){
+  const W=BAL.W, H=BAL.H, mid=H/2, L=BAL.list; let aw=false, rmax=0, mv=0;
+  const e=lvl===0?1:1-Math.exp(-dt*12), fr0=5+BAL.run*5;   // трение растёт со временем: движение гарантированно затухает
+  for(const b of L){
+    const dr=b.tr-b.r, da=b.ta-b.al; b.r+=dr*e; b.al+=da*e;
+    if(Math.abs(dr)>.02||Math.abs(da)>.01)aw=true; else{ b.r=b.tr; b.al=b.ta }
+    if(b.r>rmax)rmax=b.r;
+    const sd=b.top?-1:1, q=b.r*.88, xLo=q, xHi=W-q, yLo=b.top?q:mid+q+1, yHi=b.top?mid-q-1:H-q;   // границы зоны — стены, линия тоже стена
+    if(lvl===2){
+      b.vx+=(b.hx-b.x)*40*dt; b.vy+=(b.hy-b.y)*6*dt;   // по горизонтали держит сильнее
+      const f=Math.exp(-dt*fr0*(1+3*Math.abs(b.y-b.hy)/(H/2))); b.vx*=f; b.vy*=f;
+      const sp=Math.hypot(b.vx,b.vy); if(sp>260){ b.vx*=260/sp; b.vy*=260/sp }
+      b.x+=b.vx*dt; b.y+=b.vy*dt;
+      if(b.x<=xLo){ b.x=xLo; balDent(b,Math.PI,.12+Math.min(.2,Math.abs(b.vx)/500)); b.vx=Math.abs(b.vx)*.2 }   // у стены шарик приплюснут
+      else if(b.x>=xHi){ b.x=xHi; balDent(b,0,.12+Math.min(.2,Math.abs(b.vx)/500)); b.vx=-Math.abs(b.vx)*.2 }
+      if(b.y<=yLo){ b.y=yLo; balDent(b,-Math.PI/2,.12+Math.min(.2,Math.abs(b.vy)/500)); b.vy=Math.abs(b.vy)*.2 }
+      else if(b.y>=yHi){ b.y=yHi; balDent(b,Math.PI/2,.12+Math.min(.2,Math.abs(b.vy)/500)); b.vy=-Math.abs(b.vy)*.2 }
+      mv=Math.max(mv,Math.abs(b.vx)+Math.abs(b.vy));
+    }else if(lvl===1){
+      b.x+=(b.hx-b.x)*e; b.y+=(b.hy-b.y)*e;
+      if(Math.abs(b.hx-b.x)>.2||Math.abs(b.hy-b.y)>.2)aw=true;
+    }else{ b.x=b.tx; b.y=mid+sd*b.r }
+  }
+  if(lvl===2){
+    for(let i=0;i<L.length;i++){   // мягкие столкновения: половину перекрытия выталкиваем, остальное — вмятины, они остаются
+      const a=L[i]; if(a.al<.3)continue;
+      for(let j=i+1;j<L.length&&L[j].tx-a.tx<2*rmax+30;j++){
+        const c=L[j]; if(c.al<.3||c.top!==a.top)continue;
+        let dx=c.x-a.x, dy=c.y-a.y, d=Math.hypot(dx,dy); const m=a.r+c.r; if(d>=m)continue;
+        if(d<.01){dx=.01;dy=0;d=.01}
+        const o=m-d, nx=dx/d, ny=dy/d; a.x-=nx*o*.25; a.y-=ny*o*.25; c.x+=nx*o*.25; c.y+=ny*o*.25;
+        balDent(a,Math.atan2(ny,nx),o*.5*(c.r/m)/a.r); balDent(c,Math.atan2(-ny,-nx),o*.5*(a.r/m)/c.r);
+        const rv=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;
+        if(rv<0){ a.vx+=nx*rv*.5; a.vy+=ny*rv*.5; c.vx-=nx*rv*.5; c.vy-=ny*rv*.5 }
+      }
+    }
+    for(const b of L){   // пока шарик едет, вмятины без контакта потихоньку расправляются; остановился — остаются как есть
+      if(Math.abs(b.vx)+Math.abs(b.vy)>25)for(let k=0;k<BK;k++)if(!b.tc[k])b.dr[k]*=Math.exp(-dt*1.2);
+      b.tc.fill(0);
+    }
+    BAL.run+=dt;
+    if(mv>3&&BAL.run<6)aw=true;
+    else if(!aw)for(const b of L){ b.vx=b.vy=0 }   // остановились: фиксируем, дальше не считаем
+  }
+  const kp=L.filter(b=>b.ta>0||b.al>.01);   // погасшие убираем
+  if(kp.length!==L.length){ for(const b of L)if(!(b.ta>0||b.al>.01))BAL.map.delete(b.n.id); BAL.list=kp }
+  return aw;
+}
+function balPath(cx,b,R){   // гладкий замкнутый контур из BK точек с вмятинами
+  for(let k=0;k<BK;k++){ const a=k*6.2832/BK, rr=R*(1-b.dr[k]); BP[2*k]=Math.cos(a)*rr; BP[2*k+1]=Math.sin(a)*rr }
+  cx.beginPath(); cx.moveTo((BP[0]+BP[2*BK-2])/2,(BP[1]+BP[2*BK-1])/2);
+  for(let k=0;k<BK;k++){ const n=(k+1)%BK; cx.quadraticCurveTo(BP[2*k],BP[2*k+1],(BP[2*k]+BP[2*n])/2,(BP[2*k+1]+BP[2*n+1])/2) }
+  cx.closePath();
+}
+function balDraw(lvl){
+  const cx=BAL.cx, W=BAL.W, H=BAL.H; cx.setTransform(BAL.dpr,0,0,BAL.dpr,0,0); cx.clearRect(0,0,W,H);
+  cx.strokeStyle='rgba(128,128,128,.6)'; cx.setLineDash([4,4]); cx.beginPath(); cx.moveTo(0,H/2); cx.lineTo(W,H/2); cx.stroke(); cx.setLineDash([]);   // продолжение средней линии графика
+  for(const b of BAL.list){
+    if(b.al<.02||b.r<.3)continue;
+    const cur=b.n===BAL.curN, hv=b===BAL.hov, R=b.r*(cur?1.1:1), c=b.rgb, up=cur?60:hv?28:0, lt=c.map(v=>Math.min(255,v+14+up)), dk=c.map(v=>Math.round(v*.88));
+    cx.save(); cx.translate(b.x,b.y); cx.globalAlpha=b.al;
+    if(lvl===2)balPath(cx,b,R); else{ cx.beginPath(); cx.arc(0,0,R,0,6.2832) }
+    if(lvl){ const g=cx.createRadialGradient(-R*.15,-R*.18,0,0,0,R); g.addColorStop(0,balC(lt,1)); g.addColorStop(.7,balC(up?lt:c,1)); g.addColorStop(1,balC(up?c:dk,1)); cx.fillStyle=g }   // матовая заливка, без блика, края чёткие
+    else cx.fillStyle=balC(up?lt:c,1);
+    cx.fill();
+    if(cur){ cx.strokeStyle='rgba(255,255,255,.75)'; cx.lineWidth=1.5; cx.stroke() }   // текущий ход: ярче и с чёткой светлой кромкой
+    if(b.brgb){ if(lvl){ const g=cx.createRadialGradient(0,0,0,0,0,R*.5); g.addColorStop(0,balC(b.brgb,.9)); g.addColorStop(1,balC(b.brgb,0)); cx.fillStyle=g; cx.beginPath(); cx.arc(0,0,R*.5,0,6.2832); cx.fill() }   // оттенок цвета ветви в центре
+      else{ cx.fillStyle=balC(b.brgb,1); cx.beginPath(); cx.arc(0,0,R*.3,0,6.2832); cx.fill() } }
+    cx.restore();
+  }
+  cx.globalAlpha=1;
+}
+function balTick(now){
+  BAL.raf=0; const dt=Math.min(.033,(now-(BAL.t||now))/1000)||.016; BAL.t=now;
+  const lvl=balLvl(); let aw=false;
+  if(BAL.ph){ aw=balStep(dt,lvl); if(!aw)BAL.ph=false }
+  balDraw(lvl); if(aw)BAL.raf=requestAnimationFrame(balTick); else BAL.t=0;
+}
+function balAt(e){   // ближайший кликабельный шарик под пальцем/курсором
+  const r=BAL.cv.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top; let best=null, bd=1e9;
+  for(const b of BAL.list){ if(b.ta<1||b.tr<BAL_CLICK)continue; const R=b.r+2, q=(b.x-x)**2+(b.y-y)**2; if(q<R*R&&q<bd){bd=q;best=b} }
+  return best;
+}
+BAL.cv.onclick=e=>{ const b=balAt(e); if(b)goNode(b.n) };
+BAL.cv.onpointermove=e=>{ const h=balAt(e); if(h!==BAL.hov){ BAL.hov=h; BAL.cv.style.cursor=h?'pointer':''; balWake(false) } };
+BAL.cv.onpointerleave=()=>{ if(BAL.hov){BAL.hov=null; BAL.cv.style.cursor=''; balWake(false)} };
+function ballMark(){ BAL.curN=cur; ballSet(); balWake(false) }   // зовётся из drawGraph: текущий ход светится, линия могла смениться
+function drawCounts(){ ballSet() }
+new ResizeObserver(()=>{
+  const c=$('cnt'), W=c.clientWidth, H=c.clientHeight;
+  if(BAL.W&&BAL.H&&W&&H)for(const b of BAL.list){ b.x*=W/BAL.W; b.y*=H/BAL.H }   // старые положения подгоняем под новый размер
+  BAL.dpr=Math.min(2,window.devicePixelRatio||1); BAL.W=W; BAL.H=H;
+  BAL.cv.width=Math.round(W*BAL.dpr); BAL.cv.height=Math.round(H*BAL.dpr); ballSet(); balWake(false);
+}).observe($('cnt'));
+document.querySelectorAll('input[name=fxm]').forEach(r=>r.addEventListener('change',()=>setTimeout(()=>{ BAL.sig=''; ballSet() },0)));
 // ======== export — PGN (если есть ветки — выбор линии по цвету плашки) и FEN ========
 async function dl(name,txt){   // копируем в буфер обмена (на телефоне файл неудобен); если буфер недоступен — скачиваем файл
   try{ await navigator.clipboard.writeText(txt); st('Скопировано в буфер: '+name); return }catch(e){}
@@ -242,10 +379,10 @@ $('exg').onclick=()=>{
   mk('Партия','#6b6a67',lineFrom(main),(HD&&HD.res)||'*'); bs.forEach(k=>mk(k.mv.san,k.col,lineFrom(k),'*'));
 };
 // настройки «игра с ботом» и «экспорт»: прячут свои кнопки
-for(const [id,cls] of [['optBot','nobot'],['optExp','noexp']]){
+for(const [id,cls] of [['optBot','nobot'],['optExp','noexp'],['optBld','nobld']]){
   try{ $(id).checked=localStorage.getItem(id)!=='0' }catch(e){}
   const ap=()=>document.body.classList.toggle(cls,!$(id).checked); ap();
-  $(id).onchange=()=>{ try{localStorage.setItem(id,$(id).checked?'1':'0')}catch(e){} ap(); if(id==='optBot')botStop(); else exReset(); };
+  $(id).onchange=()=>{ try{localStorage.setItem(id,$(id).checked?'1':'0')}catch(e){} ap(); if(id==='optBot')botStop(); else if(id==='optBld'){ if(BLD)$('bdx').click() } else exReset(); };
 }
 // настройка «отладка»: по умолчанию выкл; включение показывает последний отчёт движка, выключение убирает его
 try{ $('dbg').checked=localStorage.getItem('dbg')==='1' }catch(e){}
@@ -303,4 +440,66 @@ else st('chess.js не загрузился (нет интернета или б
   if(window.ResizeObserver) new ResizeObserver(sync).observe(document.getElementById('gr'));
   sync();
   addEventListener('load',sync);
+}
+// ======== build — режим «Построение»: фигуры ставятся и двигаются как угодно, за доской — удаляются ========
+const BTY=['k','q','r','b','n','p'];
+function bTray(){
+  const top=flip?'w':'b', h=c=>'<div class=tray>'+BTY.map(t=>`<span class="pc ${c==='w'?'pw':'pb'}" data-t="${t}" data-c="${c}">${G[t]}\uFE0E</span>`).join('')+'</div>';
+  $('pT').innerHTML=h(top); $('pB').innerHTML=h(top==='w'?'b':'w');
+}
+function bDraw(){
+  if(!CELL.length)buildBoard();
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    const R=flip?7-r:r, F=flip?7-f:f, p=BLD.b[R][F], k=r*8+f, C=CELL[k];
+    C.sig='b'; C.h=null; C.z=null; GH[k].className='e'; GM[k].className='e';
+    C.el.className='sq '+((R+F)%2?'d':'l');
+    C.el.innerHTML=p?`<span class="pc ${p.color==='w'?'pw':'pb'}">${G[p.type]}\uFE0E</span>`:'';
+  }
+  $('gH').style.display='none'; $('gM').style.display='none'; $('ov').innerHTML='';
+  $('bdt').textContent='Ход: '+(BLD.turn==='w'?'белых':'чёрных'); bTray();
+}
+function bFen(){
+  const is=(r,f,t,c)=>{const p=BLD.b[r][f]; return !!p&&p.type===t&&p.color===c};
+  const rows=BLD.b.map(row=>{ let s='',n=0; for(const p of row){ if(!p)n++; else{ if(n){s+=n;n=0} s+=p.color==='w'?p.type.toUpperCase():p.type } } return s+(n||'') });
+  let cs=''; if(is(7,4,'k','w')){ if(is(7,7,'r','w'))cs+='K'; if(is(7,0,'r','w'))cs+='Q' }
+  if(is(0,4,'k','b')){ if(is(0,7,'r','b'))cs+='k'; if(is(0,0,'r','b'))cs+='q' }
+  return rows.join('/')+' '+BLD.turn+' '+(cs||'-')+' - 0 1';
+}
+function bOff(){ BLD=null; document.body.classList.remove('bld'); $('bdc').style.display='none'; $('bdb').style.display=''; }
+$('bdb').onclick=()=>{
+  botStop();
+  const g=cur&&cur.fen?new Chess(cur.fen):null;
+  BLD={b:g?g.board().map(r=>r.map(p=>p&&{type:p.type,color:p.color})):Array.from({length:8},()=>Array(8).fill(null)), turn:g?g.turn():'w'};
+  document.body.classList.add('bld'); $('bdb').style.display='none'; $('bdc').style.display='inline-flex'; bDraw();
+};
+$('bde').onclick=()=>{ if(BLD){BLD.b=Array.from({length:8},()=>Array(8).fill(null)); bDraw()} };
+$('bds').onclick=()=>{ if(BLD){BLD.b=new Chess().board().map(r=>r.map(p=>p&&{type:p.type,color:p.color})); BLD.turn='w'; bDraw()} };
+$('bdt').onclick=()=>{ if(BLD){BLD.turn=BLD.turn==='w'?'b':'w'; bDraw()} };
+$('bdx').onclick=()=>{ bOff(); if(fens.length)draw(pos); else{ CELL.forEach(C=>{C.sig='';C.el.innerHTML=''}); $('pT').innerHTML=$('pB').innerHTML='' } };
+$('bdok').onclick=()=>{
+  const all=BLD.b.flat().filter(Boolean), kw=all.filter(p=>p.type==='k'&&p.color==='w').length, kb=all.filter(p=>p.type==='k'&&p.color==='b').length;
+  if(kw!==1||kb!==1){st('Нужно ровно по одному королю каждого цвета');return}
+  if(BLD.b[0].concat(BLD.b[7]).some(p=>p&&p.type==='p')){st('Пешки не могут стоять на 1-й и 8-й линиях');return}
+  const f=bFen(); if(!new Chess().validate_fen(f).valid){st('Позиция не читается');return}
+  $('pgn').value=f; bOff(); analyze();
+};
+$('bf').addEventListener('click',()=>{ if(BLD)bDraw() });
+{ // перетаскивание: из лотка или с доски; отпустил за доской — фигура удалена
+  let drag=null;
+  const sqAt=(x,y)=>{ const r=$('board').getBoundingClientRect(); if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return null;
+    const f=Math.floor((x-r.left)/r.width*8), q=Math.floor((y-r.top)/r.height*8); return [flip?7-q:q, flip?7-f:f] };
+  const mvD=e=>{ drag.el.style.left=e.clientX+'px'; drag.el.style.top=e.clientY+'px' };
+  document.addEventListener('pointerdown',e=>{
+    if(!BLD)return; let t,c;
+    const tp=e.target.closest('.tray .pc');
+    if(tp){t=tp.dataset.t; c=tp.dataset.c}
+    else if(e.target.closest('#board')){ const s=sqAt(e.clientX,e.clientY), p=s&&BLD.b[s[0]][s[1]]; if(!p)return; t=p.type; c=p.color; BLD.b[s[0]][s[1]]=null; bDraw() }
+    else return;
+    e.preventDefault();
+    const el=document.createElement('span'); el.className='pc bdrag '+(c==='w'?'pw':'pb'); el.textContent=G[t]+'\uFE0E';
+    el.style.fontSize=($('board').clientWidth/8*.85)+'px'; document.body.appendChild(el); drag={el,t,c}; mvD(e);
+  });
+  document.addEventListener('pointermove',e=>{ if(drag)mvD(e) });
+  const end=e=>{ if(!drag)return; const s=sqAt(e.clientX,e.clientY); if(s&&e.type==='pointerup')BLD.b[s[0]][s[1]]={type:drag.t,color:drag.c}; drag.el.remove(); drag=null; bDraw() };
+  document.addEventListener('pointerup',end); document.addEventListener('pointercancel',end);
 }

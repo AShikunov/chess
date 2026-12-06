@@ -44,7 +44,7 @@
   function kick(ms){ until=Math.max(until,performance.now()+ms); if(!loop){loop=true; requestAnimationFrame(tick)} }
   for(const it of items)it.o.observe(it.c,OPT);
   document.addEventListener('click',e=>{   // пересчёт только по нажатию: бот, экспорт, инверсия доски (шестерёнка не пересчитывает)
-    if(e.target.closest('#pa,#ex,#bf,#pbb,#pbw,#px,#exx,#exg,#exf'))kick(500);
+    if(e.target.closest('#pa,#ex,#bf,#pbb,#pbw,#px,#exx,#exg,#exf,#bdb,#bde,#bds,#bdt,#bdx,#bdok'))kick(500);
   },true);
   addEventListener('resize',()=>kick(200));
   const radios=[...document.querySelectorAll('input[name=fxm]')];
