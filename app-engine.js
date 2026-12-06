@@ -2,9 +2,16 @@
 
 // ======== engine — Stockfish в воркере: очередь запросов, остановка поиска ========
 // ---- движок ----
-let sf, ready; const THR=self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1;
+function nativeSf(){   // нативный Stockfish из APK (window.SF); null — тогда работает WASM
+  try{ if(!window.SF||!SF.start)return null;
+    const L=new Set(), o={onerror:null,postMessage:c=>SF.send(String(c)),addEventListener:(t,f)=>{if(t==='message')L.add(f)},removeEventListener:(t,f)=>{L.delete(f)}};
+    window.sfOnLine=s=>{for(const f of [...L])f({data:s})};
+    return SF.start()?o:null;
+  }catch(e){return null}
+}
+let sf, ready; const NAT=nativeSf(); const THR=NAT?Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-2)):(self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1);
 ready=new Promise((res,rej)=>{
-  try{ sf=new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
+  try{ sf=NAT||new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
   sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
   const t=setTimeout(()=>rej(new Error('Движок не отвечает (20 с)')),20000);
   const h=e=>{const l=String(e.data).trim();
