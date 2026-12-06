@@ -3,7 +3,9 @@
 // ======== core — общие помощники, константы, состояние партии ========
 const $=id=>document.getElementById(id);
 const st=t=>{$('st').textContent=t};
-const ENGINE='stockfish-19-lite-single.js';
+let dbgMsg='';
+const dbg=t=>{dbgMsg=t; if($('dbg')&&$('dbg').checked)st(t)}, dlog=(...a)=>{if($('dbg')&&$('dbg').checked)console.log(...a)};
+const ENGINE=self.crossOriginIsolated?'stockfish-19-lite.js':'stockfish-19-lite-single.js';
 const V={p:1,n:3,b:3,r:5,q:9,k:0};
 const G={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
 const L={
@@ -27,7 +29,10 @@ const N={
 let barH=null;   // доля белых на шкале (в %) при прошлой отрисовке — по ней видно, у кого оценка выросла
 
 // ======== settings — плашка настроек: шестерёнка, ползунок глубины, перерисовка при смене режимов ========
-$('gear').onclick=()=>{const o=$('top').classList.toggle('open');$('gear').classList.toggle('on',o);$('gear').setAttribute('aria-expanded',o)};
+const setOpen=o=>{$('top').classList.toggle('open',o);$('gear').classList.toggle('on',o);$('gear').setAttribute('aria-expanded',o)};
+$('gear').onclick=()=>setOpen(!$('top').classList.contains('open'));
+document.addEventListener('pointerdown',e=>{if($('top').classList.contains('open')&&!e.target.closest('#sp,#gear'))setOpen(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
 // двойной ползунок глубины: левая ручка — быстрые оценки, правая — перепроверка жертв (поровну — перепроверки нет)
 const depQ=()=>Math.min(+$('dep').value,+$('dep2').value), depR=()=>Math.max(+$('dep').value,+$('dep2').value);
 function depUI(){

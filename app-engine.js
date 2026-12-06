@@ -2,31 +2,18 @@
 
 // ======== engine — Stockfish в воркере: очередь запросов, остановка поиска ========
 // ---- движок ----
-function nativeSF(){   // нативный Stockfish (NDK) под интерфейс Worker
-  const P=Capacitor.registerPlugin('Stockfish'), L=new Set(), w={onerror:null};
-  let up=P.start();
-  up.catch(e=>w.onerror&&w.onerror(e));
-  const send=m=>{ up=up.then(()=>P.send({cmd:m})); };   // цепочка сохраняет порядок команд
-  w.postMessage=send;
-  w.addEventListener=(t,f)=>L.add(f);
-  w.removeEventListener=(t,f)=>L.delete(f);
-  P.addListener('out',e=>{ for(const f of [...L]) f({data:e.line}); });
-  send('setoption name Threads value '+Math.max(1,(navigator.hardwareConcurrency||4)-1));
-  send('setoption name Hash value 128');
-  return w;
-}
-let sf, ready;
+let sf, ready; const THR=self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1;
 ready=new Promise((res,rej)=>{
-  try{ sf=(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())?nativeSF():new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить движок: '+e.message)); return; }
+  try{ sf=new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
   sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
   const t=setTimeout(()=>rej(new Error('Движок не отвечает (20 с)')),20000);
   const h=e=>{const l=String(e.data).trim();
-    if(l==='uciok')sf.postMessage('isready');
+    if(l==='uciok'){sf.postMessage('setoption name Threads value '+THR);sf.postMessage('setoption name Hash value 64');sf.postMessage('isready');}
     if(l==='readyok'){clearTimeout(t);sf.removeEventListener('message',h);res();}};
   sf.addEventListener('message',h);
   sf.postMessage('uci');
 });
-ready.then(()=>st('Движок готов'),e=>st(e.message));
+ready.then(()=>dbg('Движок готов, потоков: '+THR+' | isolated='+self.crossOriginIsolated+' | SAB='+(typeof SharedArrayBuffer)+' | '+ENGINE),e=>st(e.message));
 // ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
 const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
 let OPN=null;
@@ -108,7 +95,7 @@ function sound(i){
   if(l===L.blun){tone(140,.3,'sawtooth',.1);return}
   if(m.san.includes('#')){[392,330,262].forEach((f,k)=>tone(f,.25,'triangle',.15,k*.15));return}
   if(m.san.includes('+'))tone(700,.12,'square',.08,.05);
-  if(m.captured)tone(170,.12,'square',.15);
+  if(m.captured){tone(170,.12,'square',.07);tone(1100,.05,'sine',.12);tone(600,.09,'sine',.1,.03)}
   else if(m.san[0]==='O'){tone(300,.06,'triangle');tone(380,.06,'triangle',.15,.08)}
   else tone(330,.07,'triangle');
 }
@@ -213,7 +200,7 @@ async function recheck(tok,chain){
     if(s) cand.push(s);
   }
 
-  console.log('кандидатов на жертву после предфильтра:', cand.length, 'проверяем ходы:', cand.map(x=>x.i).join(','));
+  dlog('кандидатов на жертву после предфильтра:', cand.length, 'проверяем ходы:', cand.map(x=>x.i).join(','));
 
   for(let k=0; k<cand.length; k++){
     const {i, c, gc, base, dCap} = cand[k];
@@ -249,7 +236,7 @@ async function recheck(tok,chain){
       brill = comp && epOf(-ra.cp)>=.45 && epOf(rb.cp)<=.85;   // после хода не проигрыш, до хода не выигрыш                                           // в выигранной позиции бриллиантов нет
     }
 
-    console.log(`#${i} ${mv[i-1].san}`, {потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
+    dlog(`#${i} ${mv[i-1].san}`, {потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
 
     setNode(chain[i],{lab:label(loss, brill, chain[i].fen, {...chain[i].x, isBest:rb.best===uci(mv[i-1])}), loss, best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
     setNode(chain[i-1],{mate:Math.abs(rb.cp)>=10000, best:rb.best, ev:wp(i-1, rb.cp)});

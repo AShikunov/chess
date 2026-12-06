@@ -3,13 +3,20 @@
 <head>
 <meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
+<script src="coi-serviceworker.js"></script>
 <title>Разбор партии</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script crossorigin="anonymous" src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <link rel=stylesheet href=style.css>
 </head>
 <body>
+<svg width=0 height=0 style="position:absolute" aria-hidden=true><defs>
+<filter id=goo primitiveUnits=objectBoundingBox x=-5% y=-5% width=110% height=110% color-interpolation-filters=sRGB><feGaussianBlur in=SourceGraphic stdDeviation=".021" result=b /><feColorMatrix in=b type=matrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 20 -8.6"/></filter>
+<filter id=gooF primitiveUnits=objectBoundingBox x=-40% y=-40% width=180% height=180% color-interpolation-filters=sRGB><feGaussianBlur in=SourceGraphic stdDeviation=".009" result=b /><feColorMatrix in=b type=matrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 24 -11"/></filter>
+<filter id=gooS x=-5% y=-5% width=110% height=110% color-interpolation-filters=sRGB><feGaussianBlur in=SourceGraphic stdDeviation="3.2" result=b /><feColorMatrix in=b type=matrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 22 -9.5"/></filter>
+</defs></svg>
 <textarea id=pgn placeholder="Вставь PGN"></textarea>
 <div id=top><button id=go>Разметить</button><button id=clr title="Очистить поле PGN">Очистить</button><button id=gear title="Настройки" aria-label="Настройки" aria-expanded="false">⚙</button>
+<div id=sp>
 <div class="pl sl" style="--i:0"><span>Глубина: быстро <b id=dv>14</b>, перепроверка <b id=dv2>20</b></span> <span class=dr><i class=tr></i><i id=drf></i><input type=range id=dep min=6 max=26 value=14><input type=range id=dep2 min=6 max=26 value=20></span></div>
 <span class=brk></span>
 <label class="pl tg" style="--i:1"><span>звук</span><input type=checkbox id=snd checked></label>
@@ -22,6 +29,12 @@
 <span class=brk></span>
 <label class="pl tg" style="--i:3"><span>экспорт</span><input type=checkbox id=optExp checked></label>
 <span class=brk></span>
+<label class="pl tg" style="--i:3"><span>закрывать список партий</span><input type=checkbox id=optAuto checked></label>
+<span class=brk></span>
+<label class="pl tg" style="--i:3"><span>менять полей</span><input type=checkbox id=optSize></label>
+<span class=brk></span>
+<label class="pl tg" style="--i:3"><span>отладка</span><input type=checkbox id=dbg></label>
+<span class=brk></span>
 <div class="pl md" style="--i:4">Стрелки: <span class=seg><label><input type=radio name=ar value=better checked><span>Лучше было</span></label><label><input type=radio name=ar value=off><span>Выкл</span></label><label><input type=radio name=ar value=next><span>Лучший</span></label></span></div>
 <span class=brk></span>
 <div class="pl md" style="--i:5">Висящие: <span class=seg><label><input type=radio name=hg value=off checked><span>Выкл</span></label><label><input type=radio name=hg value=my><span>Мои</span></label><label><input type=radio name=hg value=opp><span>Чужие</span></label><label><input type=radio name=hg value=all><span>Все</span></label></span></div>
@@ -32,14 +45,17 @@
 <span class=brk></span>
 <div class="pl md" style="--i:8">Ходы: <span class=seg><label><input type=radio name=mvw value=list checked><span>Список</span></label><label><input type=radio name=mvw value=rib><span>Полоса</span></label></span></div>
 <span class=brk></span>
+<div class="pl md" style="--i:9">Эффекты: <span class=seg><label><input type=radio name=fxm value=full checked><span>Полные</span></label><label><input type=radio name=fxm value=light><span>Лёгкие</span></label><label><input type=radio name=fxm value=off><span>Выкл</span></label></span></div>
+<span class=brk></span>
+</div>
 <span id=st></span></div>
-<div><input id=nick placeholder="ник на chess.com"> <button id=load>Загрузить</button> <span id=ls></span> <button id=lx hidden title="Закрыть список" aria-label="Закрыть список">✕</button></div>
-<div class=grow><div id=glist></div><div id=gr><svg id=gsv></svg></div><div id=cnt></div></div>
+<div id=lrow><input id=nick placeholder="ник на chess.com"> <button id=load>Загрузить</button> <span id=ls></span> <button id=lx hidden title="Закрыть список" aria-label="Закрыть список">✕</button><div id=glist></div></div>
+<div class=grow><div id=gr><svg id=gsv></svg></div><div id=cnt></div></div>
 <div id=wrap>
  <div id=bar><div id=fill></div><canvas id=bubc></canvas><div id=advT></div><div id=evW class=evn></div><div id=evB class=evn></div></div>
  <div id=bcol>
   <div class=pn id=pT></div>
-  <div id=bw><div id=board></div><svg id=ov viewBox="0 0 8 8"></svg></div>
+  <div id=bw><div id=goo><div class=gl id=gD></div><div class=gl id=gH></div><div class=gl id=gM></div></div><div id=board></div><svg id=ov viewBox="0 0 8 8"></svg></div>
   <div class=pn id=pB></div>
  </div>
  <div id=side>
@@ -55,5 +71,6 @@
 <script src="app-engine.js"></script>
 <script src="app-board.js"></script>
 <script src="app-play.js"></script>
+<script src="app-liquid.js"></script>
 </body>
 </html>

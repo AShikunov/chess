@@ -100,16 +100,26 @@ async function playMove(from,to,promo='q'){
 // ---- загрузка партий с chess.com ----
 try{$('nick').value=localStorage.getItem('nick')||''}catch(e){}
 $('nick').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
+// fetch с повторами: сеть/chess.com иногда отвечает «failed to fetch» или 429 — пробуем сами до 6 раз с паузами
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function fget(u,what){
+  for(let k=1;k<=6;k++){
+    try{ const c=new AbortController(),t=setTimeout(()=>c.abort(),10000); const r=await fetch(u,{signal:c.signal}); clearTimeout(t);
+      if(r.ok||(r.status>=400&&r.status<500&&r.status!==429))return r; }catch(e){}
+    $('ls').textContent=`${what}: повтор ${k}/6…`; await sleep(Math.min(300*2**k,4000));
+  }
+  throw new Error('Нет связи с chess.com — попробуй позже');
+}
 $('load').onclick=async()=>{
   const nick=$('nick').value.trim().toLowerCase(); if(!nick)return;
   $('load').disabled=true; $('glist').innerHTML=''; $('ls').textContent='Ищу…';
   try{
-    const r=await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(nick)}/games/archives`);
+    const r=await fget(`https://api.chess.com/pub/player/${encodeURIComponent(nick)}/games/archives`,'Ищу');
     if(!r.ok)throw new Error(r.status===404?'Ник не найден (пиши точно, как на chess.com)':'Ошибка chess.com: '+r.status);
     const urls=(await r.json()).archives.slice(-3).reverse();
     let games=[];
     for(const u of urls){ // по одному, как просит chess.com
-      const g=await fetch(u); if(!g.ok)throw new Error('Ошибка chess.com: '+g.status);
+      const g=await fget(u,'Архив'); if(!g.ok)throw new Error('Ошибка chess.com: '+g.status);
       games=games.concat(((await g.json()).games||[]).reverse());
       if(games.length>=30)break;
     }
@@ -122,7 +132,7 @@ $('load').onclick=async()=>{
       e.className='gi';
       e.textContent=`${new Date(g.end_time*1000).toLocaleDateString('ru')} · ${g.time_class} · ${w.username} (${w.rating}) — ${b.username} (${b.rating}) · ${res}`;
       e.onclick=()=>{ // если анализ ещё идёт — analyze() сам прервёт его и начнёт эту партию
-        $('pgn').value=g.pgn; flip=b.username.toLowerCase()===nick; analyze();
+        $('pgn').value=g.pgn; flip=b.username.toLowerCase()===nick; if($('optAuto').checked)$('lx').click(); analyze();
       };
       $('glist').appendChild(e);
     });
@@ -237,6 +247,28 @@ for(const [id,cls] of [['optBot','nobot'],['optExp','noexp']]){
   const ap=()=>document.body.classList.toggle(cls,!$(id).checked); ap();
   $(id).onchange=()=>{ try{localStorage.setItem(id,$(id).checked?'1':'0')}catch(e){} ap(); if(id==='optBot')botStop(); else exReset(); };
 }
+// настройка «отладка»: по умолчанию выкл; включение показывает последний отчёт движка, выключение убирает его
+try{ $('dbg').checked=localStorage.getItem('dbg')==='1' }catch(e){}
+if($('dbg').checked&&dbgMsg)st(dbgMsg);
+$('dbg').onchange=()=>{ const on=$('dbg').checked; try{localStorage.setItem('dbg',on?'1':'0')}catch(e){} if(on&&dbgMsg)st(dbgMsg); else if(!on&&$('st').textContent===dbgMsg)st(''); };
+try{ $('optAuto').checked=localStorage.getItem('optAuto')!=='0' }catch(e){}
+$('optAuto').onchange=()=>{ try{localStorage.setItem('optAuto',$('optAuto').checked?'1':'0')}catch(e){} };
+try{ $('optSize').checked=localStorage.getItem('optSize')==='1' }catch(e){}
+const apSz=()=>document.body.classList.toggle('sz',$('optSize').checked); apSz();   // галочка «менять размеры»: по умолчанию выкл
+$('optSize').onchange=()=>{ try{localStorage.setItem('optSize',$('optSize').checked?'1':'0')}catch(e){} apSz() };
+// полоса ходов: пока крутишь (колесо/палец/ползунок), выбранный ход меняется сразу — тот, что ближе к центру
+{ const sd=$('side'); let until=0,raf=0; const now=()=>performance.now(), rib=()=>document.body.classList.contains('rib');
+  Object.defineProperty(window,'rsc',{get:()=>now()<until});   // «идёт прокрутка»: по состоянию ввода, а не по таймеру между событиями — быстрый свайп не срывается
+  const pick=()=>{ raf=0;
+    const mid=sd.getBoundingClientRect().left+sd.clientWidth/2; let best=null,bd=1e9;
+    for(const el of $('moves').querySelectorAll('.ch')){ const r=el.getBoundingClientRect(); if(r.width<2)continue; const d=Math.abs(r.left+r.width/2-mid); if(d<bd){bd=d;best=el} }
+    if(best&&!best.classList.contains('on'))best.click(); };
+  sd.addEventListener('wheel',()=>{if(rib())until=Math.max(until,now()+500)},{passive:true});
+  sd.addEventListener('touchmove',()=>{if(rib())until=Infinity},{passive:true});
+  for(const ev of ['touchend','touchcancel'])sd.addEventListener(ev,()=>{if(until===Infinity)until=now()+900},{passive:true});   // инерция после отпускания
+  sd.addEventListener('pointerdown',e=>{if(rib()&&e.target===sd)until=Infinity});   // перетаскивание полосы прокрутки
+  addEventListener('pointerup',()=>{if(until===Infinity&&rib())until=now()+300});
+  sd.addEventListener('scroll',()=>{ if(window.rsc&&rib()&&!raf)raf=requestAnimationFrame(pick) }); }
 // ======== main — старт страницы ========
 $('pgn').oninput=()=>{flip=false};
 
@@ -253,7 +285,7 @@ try{ $('promo').checked=localStorage.getItem('promo')!=='0' }catch(e){}
 $('promo').onchange=()=>{ try{localStorage.setItem('promo',$('promo').checked?'1':'0')}catch(e){} };
 // ---- вид ходов: список или полоса ----
 try{ document.querySelector('input[name=mvw][value='+(localStorage.getItem('mvw')||'list')+']').checked=true }catch(e){}
-const mvwApply=()=>{ const v=document.querySelector('input[name=mvw]:checked').value; try{localStorage.setItem('mvw',v)}catch(e){} document.body.classList.toggle('rib',v==='rib'); $('rib').dataset.k=''; drawRib(); };
+const mvwApply=()=>{ const v=document.querySelector('input[name=mvw]:checked').value; try{localStorage.setItem('mvw',v)}catch(e){} document.body.classList.toggle('rib',v==='rib'); $('rib').dataset.k=''; const sd=$('side'); sd.scrollLeft=0; sd.scrollTop=0; $('moves').replaceChildren(); $('fl').replaceChildren(); renderMoves(); if(root&&typeof pos==='number')draw(pos); };
 document.querySelectorAll('input[name=mvw]').forEach(x=>x.onchange=mvwApply); mvwApply();
 // ---- старт: доска видна сразу (грузится последним, когда всё остальное уже определено) ----
 if(location.protocol==='file:')st('Открой через http:// (python -m http.server), двойной клик не работает');
