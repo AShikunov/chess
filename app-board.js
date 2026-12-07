@@ -193,7 +193,7 @@ function pickPromo(from,to,c){
   });
 }
 $('board').onclick=e=>{
-  if(BLD||busy||job)return;
+  if(BLD||busy||(job&&!job.tok.live))return;
   const r=$('board').getBoundingClientRect();
   const col=Math.min(7,Math.max(0,Math.floor((e.clientX-r.left)/r.width*8)));
   const row=Math.min(7,Math.max(0,Math.floor((e.clientY-r.top)/r.height*8)));

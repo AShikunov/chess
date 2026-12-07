@@ -503,3 +503,4 @@ $('bf').addEventListener('click',()=>{ if(BLD)bDraw() });
   const end=e=>{ if(!drag)return; const s=sqAt(e.clientX,e.clientY); if(s&&e.type==='pointerup')BLD.b[s[0]][s[1]]={type:drag.t,color:drag.c}; drag.el.remove(); drag=null; bDraw() };
   document.addEventListener('pointerup',end); document.addEventListener('pointercancel',end);
 }
+try{ screen.orientation&&screen.orientation.lock&&screen.orientation.lock('portrait').catch(()=>{}) }catch(e){}

@@ -9,7 +9,7 @@ function nativeSf(){   // нативный Stockfish из APK (window.SF); null 
     return SF.start()?o:null;
   }catch(e){return null}
 }
-let sf, ready; const NAT=nativeSf(); let THR=NAT?Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-2)):(self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1); try{const s=+localStorage.getItem('thr'); if(NAT&&s>=1)THR=Math.min(16,s)}catch(e){}
+let sf, ready; const NAT=nativeSf(); let THR=NAT?Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-2)):(self.crossOriginIsolated?Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1)):1); try{const s=+localStorage.getItem('thr'); if(NAT&&s>=1)THR=Math.min(7,s)}catch(e){}
 ready=new Promise((res,rej)=>{
   try{ sf=NAT||new Worker(ENGINE); }catch(e){ rej(new Error('Не могу запустить '+ENGINE+': '+e.message)); return; }
   sf.onerror=e=>rej(new Error('Движок не загрузился: проверь, что '+ENGINE+' и .wasm лежат рядом с index.html, и страница открыта через http://'));
@@ -21,7 +21,7 @@ ready=new Promise((res,rej)=>{
   sf.postMessage('uci');
 });
 ready.then(()=>dbg('Движок готов, потоков: '+THR+' | '+(NAT?'нативный Stockfish':'WASM '+ENGINE+' isolated='+self.crossOriginIsolated+' SAB='+(typeof SharedArrayBuffer))),e=>st(e.message));
-{const te=$('thr'); if(te){ te.value=THR; $('thv').textContent=THR; te.oninput=()=>{ $('thv').textContent=te.value }; te.onchange=()=>{ const v=Math.max(1,Math.min(16,+te.value||1)); te.value=v; $('thv').textContent=v; THR=v; try{localStorage.setItem('thr',v)}catch(e){} if(!running)sf.postMessage('setoption name Threads value '+v); }; }}   // если идёт анализ — применится при следующем запуске
+{const te=$('thr'); if(te){ te.value=THR; $('thv').textContent=THR; te.oninput=()=>{ $('thv').textContent=te.value }; te.onchange=()=>{ const v=Math.max(1,Math.min(7,+te.value||1)); te.value=v; $('thv').textContent=v; THR=v; try{localStorage.setItem('thr',v)}catch(e){} if(!running)sf.postMessage('setoption name Threads value '+v); }; }}   // если идёт анализ — применится при следующем запуске
 // ======== book — названия дебютов: папка openings/ с a.tsv…e.tsv (eco, name, pgn) рядом с index.html ========
 const posKey=f=>f.split(' ').slice(0,3).join(' ');   // позиция без счётчиков и en passant — так находятся и перестановки ходов
 let OPN=null;
@@ -29,8 +29,11 @@ const bookOf=fen=>OPN&&OPN.get(posKey(fen));
 const openingsReady=(async()=>{
   try{
     if(typeof Chess==='undefined')return;
+    try{ const c=JSON.parse(localStorage.getItem('opn1')||'null'); if(c&&c.length>1000){ OPN=new Map(c); return } }catch(e){}
     const rows=[], M=new Map();
-    for(const f of 'abcde'){ const r=await fetch('openings/'+f+'.tsv'); if(!r.ok)return; rows.push(...(await r.text()).split('\n').slice(1)); }
+    const parts=await Promise.all([...'abcde'].map(f=>fetch('openings/'+f+'.tsv').then(r=>r.ok?r.text():null)));
+    if(parts.some(p=>p===null))return;
+    for(const p of parts)rows.push(...p.split('\n').slice(1));
     for(let i=0;i<rows.length;i++){
       const [eco,name,pgn]=rows[i].trim().split('\t'); if(!pgn)continue;
       const g=new Chess(); let ok=true;
@@ -38,10 +41,10 @@ const openingsReady=(async()=>{
       const k=posKey(g.fen()); if(ok&&!M.has(k))M.set(k,{eco,name});
       if(i%150===0)await new Promise(res=>setTimeout(res));   // не вешаем страницу
     }
-    OPN=M;
+    OPN=M; try{localStorage.setItem('opn1',JSON.stringify([...M]))}catch(e){}
   }catch(e){}
-})();
-
+})();{ const bt=$('boot'), tm=setTimeout(()=>bt&&bt.remove(),30000);
+  Promise.allSettled([ready,openingsReady]).then(()=>{ clearTimeout(tm); if(bt){ bt.classList.add('off'); setTimeout(()=>bt.remove(),400) } }); }
 // ======== tablebase — эндшпиль до 7 фигур через lichess API (сами таблицы весят сотни ГБ) ========
 const TB=new Map(); let tbOff=0;
 async function tbProbe(fen){
@@ -158,7 +161,7 @@ async function run(tok){
     for(const m of hist){ g.move(m); chain.push(mkNode(chain[chain.length-1],m,g.fen())); }
     HD=parseHead($('pgn').value,hist.length);        // ники и часы из PGN
     if(HD.clk) chain.forEach((n,k)=>{ if(k) n.clk=HD.clk[k-1]; });
-    syncLine(root); draw(0);
+    syncLine(root); draw(0); tok.live=true;   // дерево готово — теперь на доске можно ходить
     const ds=depQ()>=12?[8,depQ()]:[depQ()];   // быстрый проход (глубина 8) даёт общую картину, основной её уточняет
     for(let pi=0;pi<ds.length;pi++){
       const d=ds[pi], fin=pi===ds.length-1, sfx=ds.length>1?` · проход ${pi+1}/${ds.length}`:'';
@@ -173,9 +176,9 @@ async function run(tok){
         const x={isBest:prev.best===uci(m),forced:new Chess(chain[i-1].fen).moves().length===1,missMate:prev.cp>=90000&&-r.cp<90000&&prev.best!==uci(m),
           great:loss<=.01&&prev.cp2!=null&&eb-epOf(prev.cp2)>=.15&&!recap,   // единственный/сильный ход, не простое взятие обратно
           miss:i>1&&!!pl&&(pl===L.mis||pl===L.blun)&&eb>=.7&&loss>=.1&&ea<=.55};   // соперник ошибся, а ход не наказал
-        const brill=fin&&depR()<=depQ()&&loss<=.02&&ea>=.45&&eb<=.85&&!!sacCandidate(i);   // «!!» — только на последнем проходе или в перепроверке
+        const brill=fin&&depR()<=depQ()&&loss<=.02&&ea>=.45&&eb<=.85&&!!sacCandidate(i,chain);   // «!!» — только на последнем проходе или в перепроверке
         setNode(n,{lab:label(loss,brill,n.fen,x),x,loss,mate:Math.abs(r.cp)>=10000,ev:wp(i,r.cp),best:r.best,pv:r.pv});
-        renderMoves(); prev=r; st(`${i}/${chain.length-1}${sfx}`);
+        {const t0=performance.now(); renderMoves(); dlog('render',Math.round(performance.now()-t0)+' мс')} prev=r; st(`${i}/${chain.length-1}${sfx}`);
       }
     }
     if(depR()>depQ())await recheck(tok,chain); if(tok.cancel)return; st('Готово');
@@ -183,8 +186,8 @@ async function run(tok){
 }
 
 // ---- перепроверка жертв ----
-function sacCandidate(i){
-  const m=mv[i-1], g0=new Chess(fens[i-1]), gi=new Chess(fens[i]), me=g0.turn();
+function sacCandidate(i,ch){   // ch — цепочка узлов разметки; без неё берём fens/mv текущей линии
+  const F=ch?(k=>ch[k].fen):(k=>fens[k]), m=ch?ch[i].mv:mv[i-1], g0=new Chess(F(i-1)), gi=new Chess(F(i)), me=g0.turn();
   const tb=threat(g0.board(),me), ta=threat(gi.board(),me);
   // жертва — только фигура, которая под бой попала из-за этого хода
   const fresh=s=>(s in ta)&&!((s===m.to?m.from:s) in tb);
@@ -192,7 +195,7 @@ function sacCandidate(i){
   for(const x of gi.moves({verbose:true}))
     if(x.captured && fresh(x.to) && V[x.captured]>=3 && (!c || V[x.captured]>V[c.captured])) c=x;
   if(!c) return null;
-  const gc=new Chess(fens[i]);
+  const gc=new Chess(F(i));
   gc.move({from:c.from, to:c.to, promotion:c.promotion});
   const base=matOf(g0.board(),me), dCap=matOf(gc.board(),me)-base;
   if(dCap > -2) return null; // меньше 2 единиц — не жертва
@@ -209,8 +212,8 @@ async function recheck(tok,chain){
 
   // Собираем кандидатов через строгий предфильтр (sacCandidate)
   const cand=[];
-  for(let i=1;i<=mv.length;i++){
-    const s=sacCandidate(i);
+  for(let i=1;i<chain.length;i++){
+    const s=sacCandidate(i,chain);
     if(s) cand.push(s);
   }
 
@@ -219,10 +222,10 @@ async function recheck(tok,chain){
   for(let k=0; k<cand.length; k++){
     const {i, c, gc, base, dCap} = cand[k];
     if(tok.cancel)return;
-    const gi=new Chess(fens[i]), cu=c.from+c.to+(c.promotion||'');
+    const gi=new Chess(chain[i].fen), cu=c.from+c.to+(c.promotion||'');
     const judge=async d=>{   // вердикт по ходу i на глубине d
-      const rb=await deep(fens[i-1],d); if(tok.cancel)return null;
-      const ra=gi.game_over() ? {cp:gi.in_checkmate()?-10000:0, best:'', pv:[]} : await deep(fens[i],d); if(tok.cancel)return null;
+      const rb=await deep(chain[i-1].fen,d); if(tok.cancel)return null;
+      const ra=gi.game_over() ? {cp:gi.in_checkmate()?-10000:0, best:'', pv:[]} : await deep(chain[i].fen,d); if(tok.cancel)return null;
       const loss=Math.max(0,epOf(rb.cp)-epOf(-ra.cp));   // EP_loss
       const mate=Math.abs(rb.cp)>=9000 || Math.abs(ra.cp)>=9000;
       let brill=false, cpMe=null, comp=null;
@@ -240,12 +243,12 @@ async function recheck(tok,chain){
       st(`Перепроверка ${k+1}/${cand.length} · глубина ${d}`);
       const r=await judge(d); if(!r)return;
       R=r; dUsed=d;
-      const lb=label(r.loss,r.brill,chain[i].fen,{...chain[i].x,isBest:r.rb.best===uci(mv[i-1])});
+      const lb=label(r.loss,r.brill,chain[i].fen,{...chain[i].x,isBest:r.rb.best===uci(chain[i].mv)});
       if(lb===prevLb)break; prevLb=lb;
     }
     const {rb,ra,loss,mate,brill,cpMe,comp,strong}=R;
-    dlog(`#${i} ${mv[i-1].san}`, {глубина:dUsed, потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
-    setNode(chain[i],{lab:label(loss, brill, chain[i].fen, {...chain[i].x, isBest:rb.best===uci(mv[i-1])}), loss, best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
+    dlog(`#${i} ${chain[i].mv.san}`, {глубина:dUsed, потеря_cp: mate?'мат':rb.cp+ra.cp, сильный:strong, взятие:c?c.san:null, после_взятия:dCap, оценка_после_взятия:cpMe, компенсация:comp, бриллиант:brill});
+    setNode(chain[i],{lab:label(loss, brill, chain[i].fen, {...chain[i].x, isBest:rb.best===uci(chain[i].mv)}), loss, best:ra.best, pv:ra.pv, mate:Math.abs(ra.cp)>=10000, ev:wp(i, ra.cp)});
     setNode(chain[i-1],{mate:Math.abs(rb.cp)>=10000, best:rb.best, ev:wp(i-1, rb.cp)});
     renderMoves();
   }

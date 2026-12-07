@@ -243,8 +243,7 @@ new ResizeObserver(()=>{clearTimeout(rsT);rsT=setTimeout(renderMoves,120)}).obse
 
 // ======== graph — график перевеса за партию (сглаженный) и ветки ========
 // ---- график перевеса: партия + ветки (цветом плашек); клик — перейти в ход ----
-const gPts=[];
-// Монотонный кубический сплайн (Fritsch–Carlson): гладкая кривая через все точки без «горбов» —
+const gPts=[]; let gSig='';// Монотонный кубический сплайн (Fritsch–Carlson): гладкая кривая через все точки без «горбов» —
 // между двумя соседними значениями кривая не выходит за них. Возвращает отрезки Безье (x строго растёт).
 function monoSegs(pts){
   const n=pts.length, segs=[]; if(n<2)return segs;
@@ -270,7 +269,9 @@ function drawGraph(){
   const box=$('gr'), svg=$('gsv'); if(!root||!box)return;
   const W=box.clientWidth, H=box.clientHeight; if(!W||!H)return;
   const pl=12, pr=12, pt=14, pb=14, iw=W-pl-pr, ih=H-pt-pb, ym=pt+ih/2;
-  let maxP=1; const dfs=n=>{if(n.ply>maxP)maxP=n.ply;n.kids.forEach(dfs)}; dfs(root); // шкала по самой длинной ветке
+  let maxP=1, sg=W+'x'+H+(flip?'f':'n')+P0; const dfs=n=>{if(n.ply>maxP)maxP=n.ply; sg+='|'+n.id+':'+(n.ev===undefined?'':Math.round(n.ev*1000))+(n.lab?n.lab.s+n.lab.c:'')+(n.col||''); n.kids.forEach(dfs)}; dfs(root); // шкала по самой длинной ветке; sg — отпечаток графика
+  if(sg===gSig&&cur&&cur.ev!==undefined){ const gc=svg.querySelector('#gcur'); if(gc){ gc.setAttribute('cx',(pl+cur.ply/maxP*iw).toFixed(1)); gc.setAttribute('cy',(pt+(flip?1+cur.ev:1-cur.ev)/2*ih).toFixed(1)); if(window.ballMark)ballMark(); return } }   // ничего не изменилось — двигаем только кружок
+  gSig=sg;
   const X=n=>pl+n.ply/maxP*iw, Y=n=>pt+(flip?1+n.ev:1-n.ev)/2*ih, XY=n=>[X(n),Y(n)];
   const chainFrom=k=>{const a=[];for(let x=k;x&&x.lab&&x.ev!==undefined;x=x.kids[0])a.push(x);return a};
   const lines=[];
@@ -307,7 +308,7 @@ function drawGraph(){
       if(key)h+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="${lb.c}" stroke="#222" stroke-width="1.5"><title>${Math.ceil((n.ply+P0)/2)+(pw(n.ply)?'.':'...')} ${n.mv?n.mv.san:''} ${lb.s} ${lb.n}</title></circle>`;
     });
   });
-  if(cur&&cur.ev!==undefined)h+=`<circle cx="${X(cur).toFixed(1)}" cy="${Y(cur).toFixed(1)}" r="8" fill="none" stroke="#fff" stroke-width="2"/>`;
+  if(cur&&cur.ev!==undefined)h+=`<circle id="gcur" cx="${X(cur).toFixed(1)}" cy="${Y(cur).toFixed(1)}" r="8" fill="none" stroke="#fff" stroke-width="2"/>`;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.innerHTML=h; if(window.ballMark)ballMark();
 }
 $('gsv').onclick=e=>{

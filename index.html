@@ -32,7 +32,7 @@
 <span class=brk></span>
 <label class="pl tg" style="--i:3"><span>закрывать список партий</span><input type=checkbox id=optAuto checked></label>
 <span class=brk></span>
-<label class="pl tg" style="--i:3"><span>менять полей</span><input type=checkbox id=optSize></label>
+<label class="pl tg" style="--i:3"><span>растягивать поля</span><input type=checkbox id=optSize></label>
 <span class=brk></span>
 <label class="pl tg" style="--i:3"><span>отладка</span><input type=checkbox id=dbg></label>
 <span class=brk></span>
@@ -48,7 +48,7 @@
 <span class=brk></span>
 <div class="pl md" style="--i:9">Эффекты: <span class=seg><label><input type=radio name=fxm value=full checked><span>Полные</span></label><label><input type=radio name=fxm value=light><span>Лёгкие</span></label><label><input type=radio name=fxm value=off><span>Выкл</span></label></span></div>
 <span class=brk></span>
-<div class="pl sl" style="--i:10"><span>Потоки движка: <b id=thv>1</b></span> <input type=range id=thr min=1 max=16 value=1 style="width:100%"></div>
+<div class="pl sl" style="--i:10"><span>Потоки движка: <b id=thv>1</b></span> <input type=range id=thr min=1 max=7 value=1 style="width:100%"></div>
 <span class=brk></span>
 </div>
 <span id=st></span></div>
@@ -69,6 +69,7 @@
  </div>
 </div>
 <div id=fl></div>
+<div id=boot><div class=bs></div><span>Загрузка движка и дебютов…</span></div>
 <!-- порядок важен: каждый файл использует то, что определено выше -->
 <script src="app-state.js"></script>
 <script src="app-engine.js"></script>

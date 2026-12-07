@@ -31,8 +31,6 @@ input[type=range],input[type=checkbox]{accent-color:#18b2d9}
  font:700 11px/20px system-ui;font-style:normal;text-align:center;color:#fff;padding:0 3px;box-sizing:border-box}
 .co{position:absolute;font-size:calc(var(--s)/8*.17);line-height:1;font-weight:700;font-family:system-ui,sans-serif;pointer-events:none}.co.r{left:3px;top:2px}.co.f{right:3px;bottom:2px}.l .co{color:#1790b3}.d .co{color:#d9f4fb}
 #bw{position:relative;width:var(--s);height:var(--s)}#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.hg::after,.ho::after{content:"";position:absolute;inset:3px;border:3px solid #ca3431;border-radius:50%;box-shadow:0 0 6px #ca3431;pointer-events:none}
-.ho::after{border-color:#f7931e;box-shadow:0 0 6px #f7931e}
 /* --- график перевеса --- */
 #gr{
   flex:0 0 auto;               /* вместо 0 1 auto — не сжимается, ширина из inline/явного */
@@ -167,7 +165,10 @@ body{background:radial-gradient(120% 90% at 20% 0%,#0d4560 0%,#082433 55%,#05182
 #gD i.e,#gH i.e,#gM i.e{background:none}
 #board .sq{background:none}
 /* предупреждающие кольца-«висящие» */
-.hg::after,.ho::after{border-radius:50%}
+.hg,.ho{--hc:255,92,88}.ho{--hc:255,184,64}
+.hg::after,.ho::after{content:"";position:absolute;inset:5%;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgba(var(--hc),0) 60%,rgba(var(--hc),.5) 86%,rgba(var(--hc),0) 100%);box-shadow:0 0 12px rgba(var(--hc),.5),inset 0 0 10px rgba(var(--hc),.4);animation:hgp 2.4s ease-in-out infinite}
+@keyframes hgp{0%,100%{transform:scale(.94);opacity:.75}50%{transform:scale(1.04);opacity:1}}
+.fx-light .hg::after,.fx-light .ho::after,.fx-off .hg::after,.fx-off .ho::after{animation:none}
 /* фигуры */
 .pc{display:inline-block;color:transparent;-webkit-background-clip:text;background-clip:text}
 @keyframes wob{0%,100%{transform:translateY(0) scale(1,1)}33%{transform:translateY(-1.5%) scale(1.02,.98)}66%{transform:translateY(.8%) scale(.98,1.02)}}
@@ -222,3 +223,9 @@ body:not(.sz) #gr,body:not(.sz) #side,body:not(.sz) textarea{resize:none}
 #pbb.on,#pbw.on{box-shadow:inset 0 0 0 3px #18b2d9}
 #pev{min-width:42px}
 .nobld #bdb,.nobld #bdc{display:none!important}
+.tray .pc{font-size:min(66px,calc(var(--s)/5.8))}
+body.bld #wrap{--ph:calc(min(66px,var(--s)/5.8)*1.15)}body.bld #cap{display:none}
+#boot{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#082433;transition:opacity .35s}
+#boot.off{opacity:0;pointer-events:none}
+#boot .bs{width:38px;height:38px;border-radius:50%;border:4px solid #1b7396;border-top-color:#18b2d9;animation:bsp .9s linear infinite}
+@keyframes bsp{to{transform:rotate(360deg)}}
